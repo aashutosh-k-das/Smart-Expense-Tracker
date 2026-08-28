@@ -1340,3 +1340,533 @@ function ManualTransactionPage() {
   );
 }
 
+function TransactionHistoryPage() {
+  const navigate = useNavigate();
+  const [categories, setCategories] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [error, setError] = useState("");
+  const [editingTransaction, setEditingTransaction] = useState(null);
+  const [filters, setFilters] = useState({
+    category_id: "",
+    month: "",
+    date: "",
+    query: "",
+  });
+
+  useEffect(() => {
+    Promise.all([apiRequest("/categories"), apiRequest("/transactions")])
+      .then(([categoryData, transactionData]) => {
+        setCategories(categoryData);
+        setTransactions(transactionData);
+      })
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  function updateFilter(field, value) {
+    setFilters((current) => ({ ...current, [field]: value }));
+  }
+
+  const visibleTransactions = transactions.filter((transaction) => {
+    if (filters.category_id && String(transaction.category_id) !== filters.category_id) {
+      return false;
+    }
+    if (filters.month && !transaction.transaction_date.startsWith(filters.month)) {
+      return false;
+    }
+    if (filters.date && transaction.transaction_date !== filters.date) {
+      return false;
+    }
+    if (filters.query) {
+      const haystack = `${transaction.merchant} ${transaction.category_name} ${transaction.notes || ""}`.toLowerCase();
+      if (!haystack.includes(filters.query.toLowerCase())) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  async function refreshTransactions() {
+    const data = await apiRequest("/transactions");
+    setTransactions(data);
+  }
+
+  async function handleSubmit(payload) {
+    setSaving(true);
+    setError("");
+    try {
+      const path = editingTransaction ? `/transactions/${editingTransaction.id}` : "/transactions";
+      const method = editingTransaction ? "PUT" : "POST";
+      await apiRequest(path, {
+        method,
+        body: JSON.stringify(payload),
+      });
+      setEditingTransaction(null);
+      await refreshTransactions();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(transactionId) {
+    const confirmed = window.confirm("Delete this transaction?");
+    if (!confirmed) {
+      return;
+    }
+
+    setDeletingId(transactionId);
+    setError("");
+    try {
+      await apiRequest(`/transactions/${transactionId}`, { method: "DELETE" });
+      await refreshTransactions();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const activeFilterCount = [filters.category_id, filters.month, filters.date, filters.query].filter(Boolean).length;
+
+  return (
+    <div className="mx-auto min-h-screen w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
+      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="space-y-3">
+          <p className="font-data text-xs uppercase tracking-[0.34em] text-[#3E7C59]">Transaction history</p>
+          <h1 className="font-display text-4xl tracking-tight text-[#223044] sm:text-5xl">Find anything fast</h1>
+          <p className="max-w-2xl text-sm leading-6 text-[rgba(34,48,68,0.72)]">
+            Filter by category, month, or merchant. Edit an entry directly from the list when something needs to change.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Back
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/add")}
+            className={`${FOCUSABLE} rounded-full bg-[#223044] px-4 py-2 text-sm font-medium text-[#F7F3EA] hover:bg-[#3E7C59]`}
+          >
+            Add transaction
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+          <div className="h-[520px] animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+          <div className="h-[520px] animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+        </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
+          <section className="space-y-4">
+            <div className={`${MINI_CARD} p-5`}>
+              <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+                <div>
+                  <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Filters</p>
+                  <h2 className="font-display text-3xl text-[#223044]">
+                    {visibleTransactions.length} {visibleTransactions.length === 1 ? "transaction" : "transactions"}
+                  </h2>
+                  <p className="mt-1 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                    {activeFilterCount ? `${activeFilterCount} active filter${activeFilterCount === 1 ? "" : "s"}` : "All transactions are visible."}
+                  </p>
+                </div>
+              <button
+                type="button"
+                onClick={() => {
+                    setFilters({ category_id: "", month: "", date: "", query: "" });
+                }}
+                className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+              >
+                Clear filters
+                </button>
+              </div>
+
+              <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <label className="block">
+                  <span className="mb-2 block text-sm font-medium text-[#223044]">Category</span>
+                  <select
+                    value={filters.category_id}
+                    onChange={(e) => updateFilter("category_id", e.target.value)}
+                    className={`${FOCUSABLE} w-full rounded-2xl border border-[rgba(34,48,68,0.12)] bg-white/85 px-4 py-3 text-[#223044]`}
+                  >
+                    <option value="">All categories</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <FormInput
+                  name="month-filter"
+                  label="Month"
+                  type="month"
+                  value={filters.month}
+                  onChange={(e) => updateFilter("month", e.target.value)}
+                  hint="Filter by month."
+                />
+                <FormInput
+                  name="date-filter"
+                  label="Date"
+                  type="date"
+                  value={filters.date}
+                  onChange={(e) => updateFilter("date", e.target.value)}
+                  hint="Filter a single day."
+                />
+                <FormInput
+                  name="query-filter"
+                  label="Search"
+                  value={filters.query}
+                  onChange={(e) => updateFilter("query", e.target.value)}
+                  placeholder="Merchant or note"
+                  hint="Search merchant, category, or note."
+                />
+              </div>
+
+              {error ? (
+                <div className="mt-4 rounded-2xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm leading-6 text-rose-700">
+                  {error}
+                </div>
+              ) : null}
+            </div>
+
+            {visibleTransactions.length ? (
+              <div className="grid gap-4">
+                {visibleTransactions.map((transaction) => (
+                  <article
+                    key={transaction.id}
+                    className="rounded-[28px] border border-[rgba(34,48,68,0.10)] bg-white/75 p-5 shadow-[0_18px_44px_rgba(34,48,68,0.06)]"
+                  >
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-display text-2xl text-[#223044]">{transaction.merchant}</h3>
+                          <span className="rounded-full border border-[rgba(34,48,68,0.08)] bg-[rgba(62,124,89,0.10)] px-3 py-1 font-data text-[10px] uppercase tracking-[0.24em] text-[#3E7C59]">
+                            {transaction.category_name}
+                          </span>
+                        </div>
+                        <p className="text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                          {transaction.notes || "No note saved."}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3 font-data text-xs uppercase tracking-[0.24em] text-[rgba(34,48,68,0.58)]">
+                          <span>{formatDate(transaction.transaction_date)}</span>
+                          <span>•</span>
+                          <span>{transaction.source}</span>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-display text-3xl text-[#223044]">{formatCurrency(transaction.amount)}</p>
+                        <div className="mt-3 flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingTransaction(transaction)}
+                            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-3 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(transaction.id)}
+                            disabled={deletingId === transaction.id}
+                            className={`${FOCUSABLE} rounded-full border border-rose-500/20 px-3 py-2 text-sm font-medium text-rose-700 hover:bg-rose-500/8 disabled:cursor-not-allowed disabled:opacity-60`}
+                          >
+                            {deletingId === transaction.id ? "Deleting..." : "Delete"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-[28px] border border-dashed border-[rgba(34,48,68,0.16)] bg-white/60 p-8 text-center">
+                <p className="font-display text-3xl text-[#223044]">No transactions match this filter</p>
+                <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                  Clear the filters or add a new expense to populate the list.
+                </p>
+              </div>
+            )}
+          </section>
+
+          <aside className={`${SHELL_CARD} p-5 sm:p-6`}>
+            <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Edit panel</p>
+            <h2 className="font-display text-3xl text-[#223044]">Change a transaction</h2>
+            <p className="mt-2 text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+              Pick an entry from the list to edit it here. This keeps the workflow focused and avoids page jumps.
+            </p>
+
+            <div className="mt-6">
+              {editingTransaction ? (
+                <TransactionForm
+                  categories={categories}
+                  editingTransaction={editingTransaction}
+                  onSubmit={handleSubmit}
+                  onCancel={() => setEditingTransaction(null)}
+                  busy={saving}
+                />
+              ) : (
+                <div className="rounded-[24px] border border-dashed border-[rgba(34,48,68,0.16)] bg-white/60 p-6 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                  Select a transaction to edit it here.
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CategoryDetailPage() {
+  const navigate = useNavigate();
+  const { categoryId } = useParams();
+  const [categories, setCategories] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [error, setError] = useState("");
+  const [editingTransaction, setEditingTransaction] = useState(null);
+
+  const categoryKey = String(categoryId || "");
+
+  useEffect(() => {
+    Promise.all([apiRequest("/categories"), apiRequest("/transactions")])
+      .then(([categoryData, transactionData]) => {
+        setCategories(categoryData);
+        setTransactions(transactionData);
+      })
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, [categoryId]);
+
+  const selectedCategory = categories.find((category) => String(category.id) === categoryKey);
+  const visibleTransactions = transactions
+    .filter((transaction) => String(transaction.category_id) === categoryKey)
+    .sort((left, right) => new Date(right.transaction_date) - new Date(left.transaction_date));
+
+  const totalSpent = visibleTransactions.reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
+  const transactionCount = visibleTransactions.length;
+  const averageSpent = transactionCount ? totalSpent / transactionCount : 0;
+  const latestTransaction = visibleTransactions[0] || null;
+
+  async function refreshTransactions() {
+    const data = await apiRequest("/transactions");
+    setTransactions(data);
+  }
+
+  async function handleSubmit(payload) {
+    setSaving(true);
+    setError("");
+    try {
+      const path = editingTransaction ? `/transactions/${editingTransaction.id}` : "/transactions";
+      const method = editingTransaction ? "PUT" : "POST";
+      await apiRequest(path, {
+        method,
+        body: JSON.stringify(payload),
+      });
+      setEditingTransaction(null);
+      await refreshTransactions();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(transactionId) {
+    const confirmed = window.confirm("Delete this transaction?");
+    if (!confirmed) {
+      return;
+    }
+
+    setDeletingId(transactionId);
+    setError("");
+    try {
+      await apiRequest(`/transactions/${transactionId}`, { method: "DELETE" });
+      await refreshTransactions();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const categoryIndex = Math.max(
+    categories.findIndex((category) => String(category.id) === categoryKey),
+    0,
+  );
+  const categoryColor = CATEGORY_COLORS[categoryIndex % CATEGORY_COLORS.length];
+
+  return (
+    <div className="mx-auto min-h-screen w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
+      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="space-y-3">
+          <p className="font-data text-xs uppercase tracking-[0.34em] text-[#3E7C59]">Category detail</p>
+          <h1 className="font-display text-4xl tracking-tight text-[#223044] sm:text-5xl">
+            {selectedCategory?.name || "Category"}
+          </h1>
+          <p className="max-w-2xl text-sm leading-6 text-[rgba(34,48,68,0.72)]">
+            See every transaction in this category, then spot the trend without leaving the page.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Back to dashboard
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/history")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Open history
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/add")}
+            className={`${FOCUSABLE} rounded-full bg-[#223044] px-4 py-2 text-sm font-medium text-[#F7F3EA] hover:bg-[#3E7C59]`}
+          >
+            Add transaction
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
+          <div className="h-[520px] animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+          <div className="h-[520px] animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+        </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[1.08fr_0.92fr]">
+          <section className="space-y-6">
+            <div className={`${SHELL_CARD} overflow-hidden p-6 sm:p-7`}>
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <p className="font-data text-xs uppercase tracking-[0.28em]" style={{ color: categoryColor }}>
+                    Category spend
+                  </p>
+                  <h2 className="mt-2 font-display text-4xl tracking-tight text-[#223044]">{formatCurrency(totalSpent)}</h2>
+                  <p className="mt-2 text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+                    {transactionCount} saved {transactionCount === 1 ? "transaction" : "transactions"} in this category.
+                  </p>
+                </div>
+                <div className="rounded-[22px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4 text-right">
+                  <p className="font-data text-[10px] uppercase tracking-[0.24em] text-[rgba(34,48,68,0.58)]">Average per txn</p>
+                  <p className="mt-1 font-display text-3xl text-[#223044]">{formatCurrency(averageSpent)}</p>
+                  {latestTransaction ? (
+                    <p className="mt-2 font-data text-xs text-[rgba(34,48,68,0.58)]">
+                      Latest: {formatDate(latestTransaction.transaction_date)}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+
+              {error ? (
+                <div className="mt-5 rounded-2xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm leading-6 text-rose-700">
+                  {error}
+                </div>
+              ) : null}
+            </div>
+
+            <SectionCard title="Category trend" subtitle="Six-month movement for this category only.">
+              <MonthlyTrendChart transactions={visibleTransactions} />
+            </SectionCard>
+
+            <SectionCard title="Transactions" subtitle="Every saved expense in this category.">
+              {visibleTransactions.length ? (
+                <div className="grid gap-4">
+                  {visibleTransactions.map((transaction) => (
+                    <article
+                      key={transaction.id}
+                      className="rounded-[28px] border border-[rgba(34,48,68,0.10)] bg-white/75 p-5 shadow-[0_18px_44px_rgba(34,48,68,0.06)]"
+                    >
+                      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="space-y-2">
+                          <h3 className="font-display text-2xl text-[#223044]">{transaction.merchant}</h3>
+                          <p className="text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                            {transaction.notes || "No note saved."}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-3 font-data text-xs uppercase tracking-[0.24em] text-[rgba(34,48,68,0.58)]">
+                            <span>{formatDate(transaction.transaction_date)}</span>
+                            <span>•</span>
+                            <span>{transaction.source}</span>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-display text-3xl text-[#223044]">{formatCurrency(transaction.amount)}</p>
+                          <div className="mt-3 flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingTransaction(transaction)}
+                              className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-3 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(transaction.id)}
+                              disabled={deletingId === transaction.id}
+                              className={`${FOCUSABLE} rounded-full border border-rose-500/20 px-3 py-2 text-sm font-medium text-rose-700 hover:bg-rose-500/8 disabled:cursor-not-allowed disabled:opacity-60`}
+                            >
+                              {deletingId === transaction.id ? "Deleting..." : "Delete"}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-[28px] border border-dashed border-[rgba(34,48,68,0.16)] bg-white/60 p-8 text-center">
+                  <p className="font-display text-3xl text-[#223044]">No transactions in this category yet</p>
+                  <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                    Add one expense in this category and the trend will start to build.
+                  </p>
+                </div>
+              )}
+            </SectionCard>
+          </section>
+
+          <aside className={`${SHELL_CARD} p-5 sm:p-6`}>
+            <p className="font-data text-xs uppercase tracking-[0.28em] text-[#F4A261]">Edit panel</p>
+            <h2 className="font-display text-3xl text-[#223044]">Update this category&apos;s entries</h2>
+            <p className="mt-2 text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+              Pick a transaction to edit it without leaving the detail view.
+            </p>
+
+            <div className="mt-6">
+              {editingTransaction ? (
+                <TransactionForm
+                  categories={categories}
+                  editingTransaction={editingTransaction}
+                  onSubmit={handleSubmit}
+                  onCancel={() => setEditingTransaction(null)}
+                  busy={saving}
+                />
+              ) : (
+                <div className="rounded-[24px] border border-dashed border-[rgba(34,48,68,0.16)] bg-white/60 p-6 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                  Select a transaction to edit it here.
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}
+
