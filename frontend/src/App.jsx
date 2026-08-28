@@ -300,3 +300,244 @@ function AuthLayout({ mode }) {
     </div>
   );
 }
+
+function SectionCard({ title, subtitle, children, className = "", id }) {
+  return (
+    <section id={id} className={`${SHELL_CARD} p-5 sm:p-6 ${className}`}>
+      <div className="mb-5">
+        <h2 className="font-display text-2xl tracking-tight text-[#223044]">{title}</h2>
+        {subtitle ? <p className="mt-1 max-w-2xl text-sm leading-6 text-[rgba(34,48,68,0.70)]">{subtitle}</p> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function TransactionForm({ categories, editingTransaction, onSubmit, onCancel, busy }) {
+  const [form, setForm] = useState({
+    amount: "",
+    merchant: "",
+    category_id: "",
+    transaction_date: new Date().toISOString().slice(0, 10),
+    notes: "",
+  });
+
+  useEffect(() => {
+    if (editingTransaction) {
+      setForm({
+        amount: String(editingTransaction.amount),
+        merchant: editingTransaction.merchant,
+        category_id: String(editingTransaction.category_id),
+        transaction_date: editingTransaction.transaction_date,
+        notes: editingTransaction.notes || "",
+      });
+    } else {
+      setForm({
+        amount: "",
+        merchant: "",
+        category_id: "",
+        transaction_date: new Date().toISOString().slice(0, 10),
+        notes: "",
+      });
+    }
+  }, [editingTransaction]);
+
+  function updateField(field, value) {
+    setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    onSubmit({
+      amount: form.amount,
+      merchant: form.merchant,
+      category_id: form.category_id,
+      transaction_date: form.transaction_date,
+      notes: form.notes,
+    });
+  }
+
+  return (
+    <form className="grid gap-4 md:grid-cols-2" onSubmit={submit}>
+      <FormInput
+        label="Amount"
+        type="number"
+        step="0.01"
+        min="0"
+        value={form.amount}
+        onChange={(e) => updateField("amount", e.target.value)}
+        placeholder="249.00"
+      />
+      <FormInput
+        label="Merchant"
+        value={form.merchant}
+        onChange={(e) => updateField("merchant", e.target.value)}
+        placeholder="Swiggy"
+      />
+      <label className="block">
+        <span className="mb-2 block text-sm font-medium text-[#223044]">Category</span>
+        <select
+          value={form.category_id}
+          onChange={(e) => updateField("category_id", e.target.value)}
+          className={`${FOCUSABLE} w-full rounded-2xl border border-[rgba(34,48,68,0.12)] bg-white/85 px-4 py-3 text-[#223044]`}
+        >
+          <option value="">Select category</option>
+          {categories.map((category) => (
+            <option key={category.id} value={category.id}>
+              {category.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <FormInput
+        label="Date"
+        type="date"
+        value={form.transaction_date}
+        onChange={(e) => updateField("transaction_date", e.target.value)}
+      />
+      <label className="block md:col-span-2">
+        <span className="mb-2 block text-sm font-medium text-[#223044]">Notes</span>
+        <textarea
+          value={form.notes}
+          onChange={(e) => updateField("notes", e.target.value)}
+          rows="3"
+          className={`${FOCUSABLE} w-full rounded-2xl border border-[rgba(34,48,68,0.12)] bg-white/85 px-4 py-3 text-[#223044] placeholder:text-[rgba(34,48,68,0.38)]`}
+          placeholder="Optional note"
+        />
+      </label>
+      <div className="flex gap-3 md:col-span-2">
+        <button
+          type="submit"
+          disabled={busy}
+          className={`${FOCUSABLE} rounded-2xl bg-[#223044] px-5 py-3 font-medium text-[#F7F3EA] transition hover:bg-[#3E7C59] disabled:cursor-not-allowed disabled:opacity-60`}
+        >
+          {editingTransaction ? "Update transaction" : "Add transaction"}
+        </button>
+        {editingTransaction ? (
+          <button
+            type="button"
+            onClick={onCancel}
+            className={`${FOCUSABLE} rounded-2xl border border-[rgba(34,48,68,0.12)] px-5 py-3 font-medium text-[#223044] transition hover:bg-white/60`}
+          >
+            Cancel edit
+          </button>
+        ) : null}
+      </div>
+    </form>
+  );
+}
+
+function SpendCharts({ summary, onCategorySelect }) {
+  const categorySpend = summary.category_spend || [];
+  const total = Number(summary.total_spend || 0);
+  const colors = categorySpend.map((_, index) => CATEGORY_COLORS[index % CATEGORY_COLORS.length]);
+
+  const pieStyle =
+    total > 0
+      ? {
+          background: `conic-gradient(${categorySpend
+            .map((entry, index) => {
+              const percent = (Number(entry.amount) / total) * 100;
+              const start = categorySpend.slice(0, index).reduce((sum, item) => sum + (Number(item.amount) / total) * 100, 0);
+              return `${colors[index]} ${start}% ${start + percent}%`;
+            })
+            .join(", ")})`,
+        }
+      : {};
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1.08fr_0.92fr]">
+      <div className={`${MINI_CARD} p-5`}>
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">This month</p>
+            <h3 className="font-display text-2xl text-[#223044]">Spend by category</h3>
+          </div>
+          <span className="font-data text-sm text-[#223044]">{formatCurrency(total)}</span>
+        </div>
+        <div className="space-y-4">
+          {categorySpend.length ? (
+            categorySpend.map((entry, index) => {
+              const maxAmount = Math.max(...categorySpend.map((item) => Number(item.amount)));
+              const width = getPercentageWidth(entry.amount, maxAmount);
+              return (
+                <div key={entry.category_id}>
+                  <button
+                    type="button"
+                    onClick={onCategorySelect ? () => onCategorySelect(entry.category_id) : undefined}
+                    className={`${FOCUSABLE} mb-2 flex w-full items-center justify-between text-left text-sm ${
+                      onCategorySelect ? "rounded-xl px-1 py-1 hover:bg-white/60" : ""
+                    }`}
+                  >
+                    <span className="text-[#223044]">{entry.category_name}</span>
+                    <span className="font-data text-[rgba(34,48,68,0.68)]">{formatCurrency(entry.amount)}</span>
+                  </button>
+                  <div className="h-3 rounded-full bg-[rgba(34,48,68,0.08)]">
+                    <div
+                      className="h-3 rounded-full transition-all"
+                      style={{ width: `${width}%`, backgroundColor: colors[index] }}
+                    />
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            <div className="rounded-[22px] border border-dashed border-[rgba(34,48,68,0.16)] bg-[rgba(255,255,255,0.55)] p-6 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+              No transactions yet. Add one expense or scan a receipt to see the chart fill in.
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className={`${MINI_CARD} p-5`}>
+        <h3 className="font-display text-2xl text-[#223044]">Category split</h3>
+        <div className="mt-6 flex flex-col items-center gap-5">
+          <div
+            className="flex h-56 w-56 items-center justify-center rounded-full border border-[rgba(34,48,68,0.08)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.55)]"
+            style={pieStyle}
+          >
+            <div className="flex h-28 w-28 items-center justify-center rounded-full border border-[rgba(34,48,68,0.08)] bg-[rgba(247,243,234,0.96)] text-center">
+              <div>
+                <p className="font-data text-[10px] uppercase tracking-[0.24em] text-[rgba(34,48,68,0.58)]">Total</p>
+                <p className="mt-1 text-lg font-semibold text-[#223044]">{formatCurrency(total)}</p>
+              </div>
+            </div>
+          </div>
+          <div className="grid w-full gap-2 sm:grid-cols-2">
+            {categorySpend.map((entry, index) => {
+              const content = (
+                <>
+                  <span className="h-3 w-3 rounded-full" style={{ backgroundColor: colors[index] }} />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm text-[#223044]">{entry.category_name}</p>
+                    <p className="font-data text-xs text-[rgba(34,48,68,0.58)]">{entry.transaction_count} txns</p>
+                  </div>
+                </>
+              );
+
+              if (onCategorySelect) {
+                return (
+                  <button
+                    key={entry.category_id}
+                    type="button"
+                    onClick={() => onCategorySelect(entry.category_id)}
+                    className={`${FOCUSABLE} flex items-center gap-3 rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 px-3 py-2 text-left hover:bg-white`}
+                  >
+                    {content}
+                  </button>
+                );
+              }
+
+              return (
+                <div key={entry.category_id} className="flex items-center gap-3 rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 px-3 py-2">
+                  {content}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
