@@ -998,3 +998,345 @@ function ForecastDetailPage() {
   );
 }
 
+function AddTransactionHub() {
+  const navigate = useNavigate();
+
+  return (
+    <div className="mx-auto min-h-screen w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
+      <div className={`${SHELL_CARD} overflow-hidden p-6 sm:p-8 lg:p-10`}>
+        <div className="mb-8 flex items-start justify-between gap-4">
+          <div className="space-y-3">
+            <p className="font-data text-xs uppercase tracking-[0.34em] text-[#3E7C59]">Add transaction</p>
+            <h1 className="font-display text-4xl tracking-tight text-[#223044] sm:text-5xl">Choose the fastest path</h1>
+            <p className="max-w-2xl text-sm leading-6 text-[rgba(34,48,68,0.72)]">
+              Scan a receipt if you have a photo. Add manually if you only need to log a quick expense.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Back to dashboard
+          </button>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => navigate("/receipt-scan")}
+            className={`${FOCUSABLE} group rounded-[30px] border border-[rgba(34,48,68,0.12)] bg-white/75 p-6 text-left transition hover:-translate-y-1 hover:bg-white hover:shadow-[0_22px_50px_rgba(34,48,68,0.12)]`}
+          >
+            <div className="mb-5 flex items-center justify-between">
+              <div className="rounded-full bg-[rgba(62,124,89,0.10)] px-3 py-1 font-data text-[10px] uppercase tracking-[0.24em] text-[#3E7C59]">
+                Scan receipt
+              </div>
+              <span className="font-data text-xs uppercase tracking-[0.22em] text-[rgba(34,48,68,0.52)]">Best for paper bills</span>
+            </div>
+            <div className="space-y-4">
+              <h2 className="font-display text-3xl text-[#223044]">Upload a photo and review the draft.</h2>
+              <p className="max-w-md text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+                The app extracts merchant, amount, date, and items, then lets you correct anything that looks off.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {["Merchant", "Amount", "Date", "Category guess"].map((item) => (
+                  <div key={item} className="rounded-[18px] border border-[rgba(34,48,68,0.08)] bg-white/70 px-3 py-2 text-sm text-[#223044]">
+                    {item}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate("/manual-entry")}
+            className={`${FOCUSABLE} group rounded-[30px] border border-[rgba(34,48,68,0.12)] bg-[rgba(247,243,234,0.92)] p-6 text-left transition hover:-translate-y-1 hover:bg-white hover:shadow-[0_22px_50px_rgba(34,48,68,0.12)]`}
+          >
+            <div className="mb-5 flex items-center justify-between">
+              <div className="rounded-full bg-[rgba(244,162,97,0.18)] px-3 py-1 font-data text-[10px] uppercase tracking-[0.24em] text-[#8b4f12]">
+                Add manually
+              </div>
+              <span className="font-data text-xs uppercase tracking-[0.22em] text-[rgba(34,48,68,0.52)]">Best for quick logging</span>
+            </div>
+            <div className="space-y-4">
+              <h2 className="font-display text-3xl text-[#223044]">Type the expense in under a minute.</h2>
+              <p className="max-w-md text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+                Enter amount, merchant, category, date, and note. It is faster when you do not have a receipt image.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {["Amount", "Merchant", "Category", "Note"].map((item) => (
+                  <div key={item} className="rounded-[18px] border border-[rgba(34,48,68,0.08)] bg-white/70 px-3 py-2 text-sm text-[#223044]">
+                    {item}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </button>
+        </div>
+
+        <div className="mt-6 rounded-[24px] border border-dashed border-[rgba(34,48,68,0.16)] bg-white/55 p-5">
+          <p className="font-data text-[10px] uppercase tracking-[0.28em] text-[rgba(34,48,68,0.58)]">What happens next</p>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+            Receipt scan leads into review and save. Manual entry leads straight to the transaction form. Both paths keep the ledger clean.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ManualTransactionPage() {
+  const navigate = useNavigate();
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [form, setForm] = useState({
+    amount: "",
+    merchant: "",
+    category_id: "",
+    new_category_name: "",
+    transaction_date: new Date().toISOString().slice(0, 10),
+    notes: "",
+  });
+
+  useEffect(() => {
+    apiRequest("/categories")
+      .then(setCategories)
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  function update(field, value) {
+    setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError("");
+
+    const amount = Number(form.amount);
+    if (!form.merchant.trim()) {
+      setError("Enter a merchant name.");
+      return;
+    }
+    if (!amount || amount <= 0) {
+      setError("Enter a valid amount.");
+      return;
+    }
+
+    let categoryId = Number(form.category_id);
+    if (!categoryId) {
+      if (!form.new_category_name.trim()) {
+        setError("Choose a category or create a new one.");
+        return;
+      }
+      setSaving(true);
+      try {
+        const createdCategory = await apiRequest("/categories", {
+          method: "POST",
+          body: JSON.stringify({ name: form.new_category_name }),
+        });
+        categoryId = createdCategory.id;
+        setCategories((current) =>
+          current.some((category) => category.id === createdCategory.id) ? current : [...current, createdCategory],
+        );
+      } catch (err) {
+        setError(err.message);
+        setSaving(false);
+        return;
+      }
+    }
+
+    setSaving(true);
+    try {
+      await apiRequest("/transactions", {
+        method: "POST",
+        body: JSON.stringify({
+          amount: form.amount,
+          merchant: form.merchant,
+          category_id: categoryId,
+          transaction_date: form.transaction_date,
+          notes: form.notes,
+        }),
+      });
+      navigate("/dashboard");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto min-h-screen w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div>
+          <p className="font-data text-xs uppercase tracking-[0.34em] text-[#3E7C59]">Manual entry</p>
+          <h1 className="mt-2 font-display text-4xl tracking-tight text-[#223044]">Log an expense in under a minute</h1>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-[rgba(34,48,68,0.72)]">
+            Use the dropdown for a fast category pick, or create a new category without leaving the form.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigate("/add")}
+          className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+        >
+          Back
+        </button>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
+        <section className={`${MINI_CARD} p-5 sm:p-6`}>
+          <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Entry form</p>
+          <h2 className="font-display text-3xl text-[#223044]">Manual transaction</h2>
+          <p className="mt-2 text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+            The form stays compact so you can type the whole expense quickly and move on.
+          </p>
+
+          <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormInput
+                name="amount"
+                label="Amount"
+                type="number"
+                step="0.01"
+                min="0"
+                value={form.amount}
+                onChange={(e) => update("amount", e.target.value)}
+                placeholder="249.00"
+                hint="Use the final amount only."
+              />
+              <FormInput
+                name="merchant"
+                label="Merchant"
+                value={form.merchant}
+                onChange={(e) => update("merchant", e.target.value)}
+                placeholder="Swiggy"
+              />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-2 block text-sm font-medium text-[#223044]">Category</span>
+                <select
+                  value={form.category_id}
+                  onChange={(e) => {
+                    update("category_id", e.target.value);
+                    if (e.target.value) {
+                      update("new_category_name", "");
+                    }
+                  }}
+                  className={`${FOCUSABLE} w-full rounded-2xl border border-[rgba(34,48,68,0.12)] bg-white/85 px-4 py-3 text-[#223044]`}
+                >
+                  <option value="">Select category</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                  <option value="__new__">Create new category</option>
+                </select>
+              </label>
+
+              <FormInput
+                name="transaction_date"
+                label="Date"
+                type="date"
+                value={form.transaction_date}
+                onChange={(e) => update("transaction_date", e.target.value)}
+              />
+            </div>
+
+            {form.category_id === "__new__" ? (
+              <FormInput
+                name="new_category_name"
+                label="New category name"
+                value={form.new_category_name}
+                onChange={(e) => update("new_category_name", e.target.value)}
+                placeholder="Subscriptions"
+                hint="This will be added to your category list."
+              />
+            ) : null}
+
+            <label className="block">
+              <span className="mb-2 block text-sm font-medium text-[#223044]">Note</span>
+              <textarea
+                value={form.notes}
+                onChange={(e) => update("notes", e.target.value)}
+                rows="3"
+                className={`${FOCUSABLE} w-full rounded-2xl border border-[rgba(34,48,68,0.12)] bg-white/85 px-4 py-3 text-[#223044] placeholder:text-[rgba(34,48,68,0.38)]`}
+                placeholder="Optional note"
+              />
+            </label>
+
+            {error ? (
+              <div className="rounded-2xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm leading-6 text-rose-700">
+                {error}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="submit"
+                disabled={saving}
+                className={`${FOCUSABLE} rounded-2xl bg-[#223044] px-5 py-3 font-medium text-[#F7F3EA] transition hover:bg-[#3E7C59] disabled:cursor-not-allowed disabled:opacity-60`}
+              >
+                {saving ? "Saving..." : "Save transaction"}
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/receipt-scan")}
+                className={`${FOCUSABLE} rounded-2xl border border-[rgba(34,48,68,0.12)] px-5 py-3 font-medium text-[#223044] transition hover:bg-white/70`}
+              >
+                Scan receipt instead
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <aside className={`${SHELL_CARD} p-5 sm:p-6`}>
+          <p className="font-data text-xs uppercase tracking-[0.28em] text-[#F4A261]">Fast pick</p>
+          <h2 className="font-display text-3xl text-[#223044]">Common categories</h2>
+          <p className="mt-2 text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+            Tap a category to fill it quickly. If it is missing, create one right in the form.
+          </p>
+
+          <div className="mt-5 flex flex-wrap gap-2">
+            {loading ? (
+              <div className="h-28 w-full animate-pulse rounded-[24px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+            ) : categories.length ? (
+              categories.map((category) => (
+                <button
+                  key={category.id}
+                  type="button"
+                  onClick={() => {
+                    update("category_id", String(category.id));
+                    update("new_category_name", "");
+                  }}
+                  className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/75 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+                >
+                  {category.name}
+                </button>
+              ))
+            ) : (
+              <div className="rounded-[22px] border border-dashed border-[rgba(34,48,68,0.16)] bg-white/60 p-5 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                No categories loaded yet.
+              </div>
+            )}
+          </div>
+
+          <div className="mt-6 rounded-[24px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+            <p className="font-data text-[10px] uppercase tracking-[0.28em] text-[rgba(34,48,68,0.58)]">Why this page exists</p>
+            <p className="mt-2 text-sm leading-6 text-[rgba(34,48,68,0.72)]">
+              A manual entry path is still the fastest way to log small purchases, so the page stays uncluttered and direct.
+            </p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
