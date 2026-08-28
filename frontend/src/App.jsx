@@ -2806,3 +2806,286 @@ function ReceiptScanner({ categories, onReceiptSaved }) {
   );
 }
 
+function ReceiptScanPage() {
+  const navigate = useNavigate();
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    apiRequest("/categories")
+      .then(setCategories)
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  return (
+    <div className="mx-auto min-h-screen w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <div>
+          <p className="font-data text-xs uppercase tracking-[0.34em] text-[#3E7C59]">Receipt scan</p>
+          <h1 className="mt-2 font-display text-4xl tracking-tight text-[#223044]">Scan a receipt and review the draft</h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigate("/add")}
+          className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+        >
+          Back
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+          <div className="h-[520px] animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+          <div className="h-[520px] animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+        </div>
+      ) : error ? (
+        <div className="rounded-[24px] border border-rose-500/20 bg-rose-500/10 p-5 text-sm leading-6 text-rose-700">
+          Couldn&apos;t load categories. Refresh the page and try again.
+        </div>
+      ) : (
+        <div className="grid gap-6">
+          <ReceiptScanner categories={categories} onReceiptSaved={() => navigate("/dashboard")} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SmsScanner({ categories, onSmsSaved }) {
+  const [smsText, setSmsText] = useState("");
+  const [draft, setDraft] = useState(null);
+  const [parsing, setParsing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleFileUpload(file) {
+    if (!file) {
+      return;
+    }
+    const text = await file.text();
+    setSmsText(text);
+  }
+
+  async function handleParse() {
+    if (!smsText.trim()) {
+      setError("Paste SMS text or upload a .txt file first.");
+      return;
+    }
+
+    setParsing(true);
+    setError("");
+    try {
+      const data = await apiRequest("/sms/parse", {
+        method: "POST",
+        body: JSON.stringify({ sms_text: smsText }),
+      });
+      setDraft({
+        ...data,
+        notes: "",
+        category_id: String(data.suggested_category_id || ""),
+        remember_category_override: true,
+      });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setParsing(false);
+    }
+  }
+
+  function updateDraft(field, value) {
+    setDraft((current) => ({ ...current, [field]: value }));
+  }
+
+  async function handleSave() {
+    if (!draft) {
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+    try {
+      await apiRequest("/sms/confirm", {
+        method: "POST",
+        body: JSON.stringify({
+          merchant: draft.merchant,
+          amount: draft.amount,
+          transaction_date: draft.transaction_date,
+          category_id: Number(draft.category_id),
+          notes: draft.notes || null,
+          sms_format: draft.sms_format,
+          overall_confidence: draft.overall_confidence,
+          parser_notes: draft.parser_notes,
+          remember_category_override: draft.remember_category_override,
+          currency: draft.currency || "INR",
+        }),
+      });
+      setDraft(null);
+      setSmsText("");
+      onSmsSaved();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SectionCard
+      title="SMS / UPI parser"
+      subtitle="Paste transaction SMS text or upload a .txt file, then review the extracted details before saving."
+    >
+      <div className="grid gap-5 lg:grid-cols-[0.95fr_1.05fr]">
+        <div className="space-y-4">
+          <label className="relative block overflow-hidden rounded-[28px] border border-dashed border-[rgba(34,48,68,0.18)] bg-[linear-gradient(180deg,rgba(255,255,255,0.82),rgba(247,243,234,0.72))] p-5">
+            <span className="mb-2 block text-sm font-medium text-[#223044]">Upload SMS text file</span>
+            <input
+              type="file"
+              accept=".txt,text/plain"
+              onChange={(e) => handleFileUpload(e.target.files?.[0] || null)}
+              className="block w-full text-sm text-[rgba(34,48,68,0.65)] file:mr-4 file:rounded-2xl file:border-0 file:bg-[#223044] file:px-4 file:py-2 file:font-medium file:text-[#F7F3EA] hover:file:bg-[#3E7C59]"
+            />
+            <p className="mt-3 text-xs leading-5 text-[rgba(34,48,68,0.66)]">
+              This simulates bank/UPI SMS access without device permissions. Raw SMS text is not stored after parsing.
+            </p>
+          </label>
+          <label className="block">
+            <span className="mb-2 block text-sm font-medium text-[#223044]">SMS text</span>
+            <textarea
+              value={smsText}
+              onChange={(e) => setSmsText(e.target.value)}
+              rows="9"
+              className={`${FOCUSABLE} w-full rounded-2xl border border-[rgba(34,48,68,0.12)] bg-white/85 px-4 py-3 text-[#223044] placeholder:text-[rgba(34,48,68,0.38)]`}
+              placeholder='Example: "Rs.150.00 debited from your A/c XXX123 to SWIGGY via UPI on 04-07-26"'
+            />
+          </label>
+          <button
+            type="button"
+            disabled={parsing}
+            onClick={handleParse}
+            className={`${FOCUSABLE} rounded-2xl bg-[#223044] px-5 py-3 font-medium text-[#F7F3EA] transition hover:bg-[#3E7C59] disabled:cursor-not-allowed disabled:opacity-60`}
+          >
+            {parsing ? "Parsing..." : "Parse SMS"}
+          </button>
+          {error ? (
+            <div className="rounded-2xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">
+              {error}
+            </div>
+          ) : null}
+        </div>
+
+        <div className={`${MINI_CARD} p-5`}>
+          {draft ? (
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Confidence</p>
+                  <p className="mt-1 font-display text-4xl text-[#223044]">{Math.round((draft.overall_confidence || 0) * 100)}%</p>
+                </div>
+                <div className="rounded-[18px] border border-[rgba(34,48,68,0.08)] bg-[rgba(62,124,89,0.08)] px-3 py-2 text-right">
+                  <p className="font-data text-[10px] uppercase tracking-[0.2em] text-[rgba(34,48,68,0.56)]">Format</p>
+                  <p className="text-sm font-medium text-[#223044]">{draft.sms_format}</p>
+                </div>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <FormInput
+                  label="Merchant"
+                  value={draft.merchant}
+                  onChange={(e) => updateDraft("merchant", e.target.value)}
+                />
+                <FormInput
+                  label="Amount"
+                  type="number"
+                  step="0.01"
+                  value={draft.amount}
+                  onChange={(e) => updateDraft("amount", e.target.value)}
+                />
+                <FormInput
+                  label="Date"
+                  type="date"
+                  value={draft.transaction_date}
+                  onChange={(e) => updateDraft("transaction_date", e.target.value)}
+                />
+                <label className="block">
+                  <span className="mb-2 block text-sm font-medium text-[#223044]">Category</span>
+                  <select
+                    value={draft.category_id}
+                    onChange={(e) => updateDraft("category_id", e.target.value)}
+                    className={`${FOCUSABLE} w-full rounded-2xl border border-[rgba(34,48,68,0.12)] bg-white/85 px-4 py-3 text-[#223044]`}
+                  >
+                    <option value="">Select category</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="flex items-center gap-3 rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 px-4 py-3 text-sm text-[#223044]">
+                <input
+                  type="checkbox"
+                  checked={draft.remember_category_override}
+                  onChange={(e) => updateDraft("remember_category_override", e.target.checked)}
+                  className="h-4 w-4 rounded border-[rgba(34,48,68,0.18)] bg-white text-[#3E7C59]"
+                />
+                Remember this category for this merchant
+              </label>
+
+              <label className="block">
+                <span className="mb-2 block text-sm font-medium text-[#223044]">Notes</span>
+                <textarea
+                  value={draft.notes}
+                  onChange={(e) => updateDraft("notes", e.target.value)}
+                  rows="3"
+                  className={`${FOCUSABLE} w-full rounded-2xl border border-[rgba(34,48,68,0.12)] bg-white/85 px-4 py-3 text-[#223044] placeholder:text-[rgba(34,48,68,0.38)]`}
+                  placeholder="Optional note"
+                />
+              </label>
+
+              {draft.parser_notes?.length ? (
+                <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                  <p className="text-sm font-medium text-[#223044]">Parser notes</p>
+                  <ul className="mt-3 space-y-2 text-sm text-[rgba(34,48,68,0.72)]">
+                    {draft.parser_notes.map((note) => (
+                      <li key={note}>• {note}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleSave}
+                  className={`${FOCUSABLE} rounded-2xl bg-[#223044] px-5 py-3 font-medium text-[#F7F3EA] transition hover:bg-[#3E7C59] disabled:cursor-not-allowed disabled:opacity-60`}
+                >
+                  {saving ? "Saving..." : "Save transaction"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDraft(null)}
+                  className={`${FOCUSABLE} rounded-2xl border border-[rgba(34,48,68,0.12)] px-5 py-3 font-medium text-[#223044] transition hover:bg-white/70`}
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex min-h-[360px] flex-col items-center justify-center text-center">
+              <p className="font-display text-3xl text-[#223044]">No SMS parsed yet</p>
+              <p className="mt-2 max-w-md text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                Paste an UPI/bank transaction message or upload a text file to extract amount, merchant, and date.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
+
