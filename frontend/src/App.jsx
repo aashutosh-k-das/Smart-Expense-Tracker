@@ -1870,3 +1870,561 @@ function CategoryDetailPage() {
   );
 }
 
+function BudgetPanel({ categories, budgets, alerts, onSaveBudget, savingBudget }) {
+  const [form, setForm] = useState({ category_id: "", monthly_limit: "" });
+
+  useEffect(() => {
+    if (budgets.length && !form.category_id) {
+      const firstBudget = budgets[0];
+      setForm({
+        category_id: String(firstBudget.category_id),
+        monthly_limit: String(firstBudget.monthly_limit),
+      });
+    }
+  }, [budgets, form.category_id]);
+
+  function handleSelectCategory(categoryId) {
+    const existingBudget = budgets.find((budget) => String(budget.category_id) === categoryId);
+    setForm({
+      category_id: categoryId,
+      monthly_limit: existingBudget ? String(existingBudget.monthly_limit) : "",
+    });
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (!form.category_id || !form.monthly_limit) {
+      return;
+    }
+    await onSaveBudget({
+      category_id: Number(form.category_id),
+      monthly_limit: form.monthly_limit,
+    });
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+      <div className={`${MINI_CARD} p-5`}>
+        <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Budget setup</p>
+        <h3 className="font-display text-2xl text-[#223044]">Set a monthly cap</h3>
+        <p className="mt-1 text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+          Set monthly limits per category and the app will flag you at 80% usage.
+        </p>
+        <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
+          <label className="block">
+            <span className="mb-2 block text-sm font-medium text-[#223044]">Category</span>
+            <select
+              value={form.category_id}
+              onChange={(e) => handleSelectCategory(e.target.value)}
+              className={`${FOCUSABLE} w-full rounded-2xl border border-[rgba(34,48,68,0.12)] bg-white/85 px-4 py-3 text-[#223044]`}
+            >
+              <option value="">Select category</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <FormInput
+            label="Monthly limit"
+            type="number"
+            step="0.01"
+            min="0"
+            value={form.monthly_limit}
+            onChange={(e) => setForm((current) => ({ ...current, monthly_limit: e.target.value }))}
+            placeholder="5000"
+          />
+          <button
+            type="submit"
+            disabled={savingBudget}
+            className="rounded-2xl bg-cyan-400 px-5 py-3 font-medium text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {savingBudget ? "Saving..." : "Save budget"}
+          </button>
+        </form>
+      </div>
+
+      <div className={`${MINI_CARD} p-5`}>
+        <p className="font-data text-xs uppercase tracking-[0.28em] text-[#F4A261]">Budget alerts</p>
+        <h3 className="font-display text-2xl text-[#223044]">Current pressure points</h3>
+        <p className="mt-1 text-sm leading-6 text-[rgba(34,48,68,0.70)]">Current month categories at or above the alert threshold.</p>
+        <div className="mt-5 grid gap-3">
+          {alerts.length ? (
+            alerts.map((alert) => (
+              <div key={alert.category_id} className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium text-[#223044]">{alert.category_name}</p>
+                    <p className="font-data text-xs text-[rgba(34,48,68,0.58)]">
+                      {formatCurrency(alert.spent_amount)} of {formatCurrency(alert.monthly_limit)}
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-medium ${
+                      alert.status === "critical"
+                        ? "bg-rose-500/12 text-rose-700"
+                        : "bg-[#F4A261]/20 text-[#8b4f12]"
+                    }`}
+                  >
+                    {Math.round(alert.utilization * 100)}%
+                  </span>
+                </div>
+                <div className="mt-3 h-2 rounded-full bg-[rgba(34,48,68,0.08)]">
+                  <div
+                    className={`h-2 rounded-full ${alert.status === "critical" ? "bg-rose-500" : "bg-[#F4A261]"}`}
+                    style={{ width: `${Math.min(alert.utilization * 100, 100)}%` }}
+                  />
+                </div>
+              </div>
+            ))
+          ) : (
+            <div className="rounded-[20px] border border-dashed border-[rgba(34,48,68,0.16)] bg-[rgba(255,255,255,0.55)] p-5 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+              No active alerts yet. Add a budget to start tracking thresholds.
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BudgetDetailPage() {
+  const navigate = useNavigate();
+  const [categories, setCategories] = useState([]);
+  const [budgets, setBudgets] = useState([]);
+  const [alerts, setAlerts] = useState([]);
+  const [summary, setSummary] = useState({ total_spend: 0, category_spend: [] });
+  const [loading, setLoading] = useState(true);
+  const [savingBudget, setSavingBudget] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    Promise.all([
+      apiRequest("/categories"),
+      apiRequest("/budgets"),
+      apiRequest("/budgets/alerts"),
+      apiRequest("/transactions/summary"),
+    ])
+      .then(([categoryData, budgetData, alertData, summaryData]) => {
+        setCategories(categoryData);
+        setBudgets(budgetData);
+        setAlerts(alertData.alerts || []);
+        setSummary(summaryData);
+      })
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const totalBudget = budgets.reduce((sum, budget) => sum + Number(budget.monthly_limit || 0), 0);
+  const totalSpent = Number(summary.total_spend || 0);
+  const budgetUsage = totalBudget > 0 ? Math.min(totalSpent / totalBudget, 1.25) : 0;
+  const openAlerts = alerts.length;
+  const safeCategories = categories.filter((category) => !budgets.some((budget) => String(budget.category_id) === String(category.id)));
+
+  async function handleSaveBudget(payload) {
+    setSavingBudget(true);
+    setError("");
+    try {
+      await apiRequest("/budgets/upsert", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      const [categoryData, budgetData, alertData, summaryData] = await Promise.all([
+        apiRequest("/categories"),
+        apiRequest("/budgets"),
+        apiRequest("/budgets/alerts"),
+        apiRequest("/transactions/summary"),
+      ]);
+      setCategories(categoryData);
+      setBudgets(budgetData);
+      setAlerts(alertData.alerts || []);
+      setSummary(summaryData);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingBudget(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto min-h-screen w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
+      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="space-y-3">
+          <p className="font-data text-xs uppercase tracking-[0.34em] text-[#3E7C59]">Budgets & alerts</p>
+          <h1 className="font-display text-4xl tracking-tight text-[#223044] sm:text-5xl">Keep limits visible</h1>
+          <p className="max-w-2xl text-sm leading-6 text-[rgba(34,48,68,0.72)]">
+            Set monthly caps per category, see progress at a glance, and catch pressure before it turns into a surprise.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Back to dashboard
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/forecast")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Forecast
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
+          <div className="h-[520px] animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+          <div className="h-[520px] animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+        </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
+          <section className="space-y-6">
+            <div className={`${SHELL_CARD} p-6 sm:p-7`}>
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+                <div className="space-y-3">
+                  <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Budget overview</p>
+                  <h2 className="font-display text-4xl tracking-tight text-[#223044]">{formatCurrency(totalSpent)}</h2>
+                  <p className="max-w-2xl text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+                    This month&apos;s spend versus the sum of all category budgets.
+                  </p>
+                </div>
+                <div className="rounded-[24px] border border-[rgba(34,48,68,0.08)] bg-white/75 p-5">
+                  <p className="font-data text-[10px] uppercase tracking-[0.24em] text-[rgba(34,48,68,0.58)]">Budget usage</p>
+                  <p className="mt-2 font-display text-3xl text-[#223044]">
+                    {totalBudget ? Math.round(budgetUsage * 100) : 0}%
+                  </p>
+                  <p className="mt-2 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                    {formatCurrency(totalBudget)} planned across all categories.
+                  </p>
+                </div>
+              </div>
+
+              {error ? (
+                <div className="mt-5 rounded-2xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm leading-6 text-rose-700">
+                  {error}
+                </div>
+              ) : null}
+
+              <div className="mt-6 h-3 rounded-full bg-[rgba(34,48,68,0.08)]">
+                <div
+                  className={`h-3 rounded-full ${budgetUsage >= 1 ? "bg-rose-500" : budgetUsage >= 0.8 ? "bg-[#F4A261]" : "bg-[#3E7C59]"}`}
+                  style={{ width: `${Math.min(budgetUsage * 100, 100)}%` }}
+                />
+              </div>
+              <p className="mt-3 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                {totalBudget
+                  ? budgetUsage >= 1
+                    ? "Budgets are over the line. Tighten the categories that matter most."
+                    : budgetUsage >= 0.8
+                      ? "You are close to the cap. The app will surface alerts before the budget is fully used."
+                      : "Spending is still in a comfortable range."
+                  : "Add your first budget to start tracking progress."}
+              </p>
+            </div>
+
+            <SectionCard title="Category budgets" subtitle="Edit limits quickly. Missing categories are listed below the form.">
+              <BudgetPanel
+                categories={categories}
+                budgets={budgets}
+                alerts={alerts}
+                onSaveBudget={handleSaveBudget}
+                savingBudget={savingBudget}
+              />
+            </SectionCard>
+
+            <SectionCard title="Alert feed" subtitle="Recent category pressure, written like a notification feed.">
+              {alerts.length ? (
+                <div className="space-y-3">
+                  {alerts.map((alert) => (
+                    <div key={alert.category_id} className="rounded-[22px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-medium text-[#223044]">{alert.category_name}</p>
+                          <p className="mt-1 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                            {formatCurrency(alert.spent_amount)} of {formatCurrency(alert.monthly_limit)} used this month.
+                          </p>
+                        </div>
+                        <span
+                          className={`rounded-full px-3 py-1 text-xs font-medium ${
+                            alert.status === "critical"
+                              ? "bg-rose-500/12 text-rose-700"
+                              : "bg-[#F4A261]/20 text-[#8b4f12]"
+                          }`}
+                        >
+                          {Math.round(alert.utilization * 100)}%
+                        </span>
+                      </div>
+                      <div className="mt-3 h-2 rounded-full bg-[rgba(34,48,68,0.08)]">
+                        <div
+                          className={`h-2 rounded-full ${alert.status === "critical" ? "bg-rose-500" : "bg-[#F4A261]"}`}
+                          style={{ width: `${Math.min(alert.utilization * 100, 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-[28px] border border-dashed border-[rgba(34,48,68,0.16)] bg-white/60 p-8 text-center">
+                  <p className="font-display text-3xl text-[#223044]">No active alerts yet</p>
+                  <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                    Once a category reaches the alert threshold, it will appear here with a clear usage summary.
+                  </p>
+                </div>
+              )}
+            </SectionCard>
+          </section>
+
+          <aside className="space-y-6">
+            <div className={`${SHELL_CARD} p-5 sm:p-6`}>
+              <p className="font-data text-xs uppercase tracking-[0.28em] text-[#F4A261]">Missing budgets</p>
+              <h3 className="font-display text-3xl text-[#223044]">Add the categories you care about</h3>
+              <p className="mt-2 text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+                The fast path stays in the same panel, so setting a limit feels like editing a list rather than filling a form.
+              </p>
+
+              <div className="mt-5 flex flex-wrap gap-2">
+                {safeCategories.length ? (
+                  safeCategories.map((category) => (
+                    <span
+                      key={category.id}
+                      className="rounded-full border border-[rgba(34,48,68,0.12)] bg-white/70 px-3 py-2 text-sm text-[#223044]"
+                    >
+                      {category.name}
+                    </span>
+                  ))
+                ) : (
+                  <div className="rounded-[22px] border border-dashed border-[rgba(34,48,68,0.16)] bg-white/60 p-5 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                    Every category already has a budget.
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className={`${SHELL_CARD} p-5 sm:p-6`}>
+              <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Quick read</p>
+              <h3 className="font-display text-3xl text-[#223044]">What to act on first</h3>
+              <div className="mt-4 grid gap-3">
+                <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                  <p className="font-data text-xs uppercase tracking-[0.22em] text-[rgba(34,48,68,0.58)]">Open alerts</p>
+                  <p className="mt-2 font-display text-3xl text-[#223044]">{openAlerts}</p>
+                </div>
+                <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                  <p className="font-data text-xs uppercase tracking-[0.22em] text-[rgba(34,48,68,0.58)]">Tracked budgets</p>
+                  <p className="mt-2 font-display text-3xl text-[#223044]">{budgets.length}</p>
+                </div>
+                <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                  <p className="font-data text-xs uppercase tracking-[0.22em] text-[rgba(34,48,68,0.58)]">Budget pool</p>
+                  <p className="mt-2 font-display text-3xl text-[#223044]">{formatCurrency(totalBudget)}</p>
+                </div>
+              </div>
+              <div className="mt-4 rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-[rgba(247,243,234,0.92)] p-4 text-sm leading-6 text-[rgba(34,48,68,0.74)]">
+                Alerts are shown as plain summaries, so the page feels like a checklist rather than a noisy notification center.
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SettingsPage() {
+  const navigate = useNavigate();
+  const [profile, setProfile] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [budgets, setBudgets] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    Promise.all([apiRequest("/auth/me"), apiRequest("/categories"), apiRequest("/transactions"), apiRequest("/budgets")])
+      .then(([profileData, categoryData, transactionData, budgetData]) => {
+        setProfile(profileData);
+        setCategories(categoryData);
+        setTransactions(transactionData);
+        setBudgets(budgetData);
+      })
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  function handleLogout() {
+    localStorage.removeItem("smart-expense-token");
+    navigate("/login");
+  }
+
+  function downloadJson(filename, data) {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  async function handleExport() {
+    setExporting(true);
+    setError("");
+    try {
+      const summary = await apiRequest("/transactions/summary");
+      downloadJson("smart-expense-export.json", {
+        exported_at: new Date().toISOString(),
+        profile,
+        categories,
+        budgets,
+        summary,
+        transactions,
+      });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto min-h-screen w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
+      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="space-y-3">
+          <p className="font-data text-xs uppercase tracking-[0.34em] text-[#3E7C59]">Settings / profile</p>
+          <h1 className="font-display text-4xl tracking-tight text-[#223044] sm:text-5xl">Account and data</h1>
+          <p className="max-w-2xl text-sm leading-6 text-[rgba(34,48,68,0.72)]">
+            Keep the account details simple, export your data when needed, and log out without digging through the app.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Back to dashboard
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className={`${FOCUSABLE} rounded-full bg-[#223044] px-4 py-2 text-sm font-medium text-[#F7F3EA] hover:bg-[#3E7C59]`}
+          >
+            Logout
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="grid gap-6 lg:grid-cols-[1fr_0.9fr]">
+          <div className="h-[520px] animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+          <div className="h-[520px] animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+        </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[1fr_0.9fr]">
+          <section className="space-y-6">
+            <div className={`${SHELL_CARD} p-6 sm:p-7`}>
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Profile</p>
+                  <h2 className="mt-2 font-display text-4xl tracking-tight text-[#223044]">{profile?.name || "Account"}</h2>
+                  <p className="mt-2 text-sm leading-6 text-[rgba(34,48,68,0.70)]">{profile?.email || "No email loaded"}</p>
+                </div>
+                <div className="rounded-[24px] border border-[rgba(34,48,68,0.08)] bg-white/75 p-5">
+                  <p className="font-data text-[10px] uppercase tracking-[0.24em] text-[rgba(34,48,68,0.58)]">Session</p>
+                  <p className="mt-2 font-display text-3xl text-[#223044]">{localStorage.getItem("smart-expense-token") ? "Active" : "Signed out"}</p>
+                  <p className="mt-2 text-sm leading-6 text-[rgba(34,48,68,0.68)]">JWT-based auth is stored locally for this demo.</p>
+                </div>
+              </div>
+
+              {error ? (
+                <div className="mt-5 rounded-2xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm leading-6 text-rose-700">
+                  {error}
+                </div>
+              ) : null}
+            </div>
+
+            <SectionCard title="Your data" subtitle="A simple export of the data this demo currently has loaded.">
+              <div className="grid gap-3 sm:grid-cols-3">
+                {[
+                  ["Transactions", String(transactions.length)],
+                  ["Categories", String(categories.length)],
+                  ["Budgets", String(budgets.length)],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-[22px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                    <p className="font-data text-xs uppercase tracking-[0.24em] text-[rgba(34,48,68,0.58)]">{label}</p>
+                    <p className="mt-2 font-display text-3xl text-[#223044]">{value}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-5 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={handleExport}
+                  disabled={exporting}
+                  className={`${FOCUSABLE} rounded-2xl bg-[#223044] px-5 py-3 font-medium text-[#F7F3EA] transition hover:bg-[#3E7C59] disabled:cursor-not-allowed disabled:opacity-60`}
+                >
+                  {exporting ? "Exporting..." : "Download data export"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate("/budgets")}
+                  className={`${FOCUSABLE} rounded-2xl border border-[rgba(34,48,68,0.12)] px-5 py-3 font-medium text-[#223044] transition hover:bg-white/70`}
+                >
+                  Review budgets
+                </button>
+              </div>
+            </SectionCard>
+          </section>
+
+          <aside className="space-y-6">
+            <div className={`${SHELL_CARD} p-5 sm:p-6`}>
+              <p className="font-data text-xs uppercase tracking-[0.28em] text-[#F4A261]">Security note</p>
+              <h3 className="font-display text-3xl text-[#223044]">Simple, honest session handling</h3>
+              <div className="mt-4 space-y-3 text-sm leading-6 text-[rgba(34,48,68,0.72)]">
+                <p>The app uses a local JWT for sign-in so the flow stays easy to demo.</p>
+                <p>Exports are generated on demand from the data currently loaded in the browser.</p>
+                <p>For a production build, this page is where you would connect account deletion and full privacy controls.</p>
+              </div>
+            </div>
+
+            <div className={`${SHELL_CARD} p-5 sm:p-6`}>
+              <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Actions</p>
+              <h3 className="font-display text-3xl text-[#223044]">Fast exits</h3>
+              <div className="mt-5 grid gap-3">
+                <button
+                  type="button"
+                  onClick={() => navigate("/forecast")}
+                  className={`${FOCUSABLE} rounded-[22px] border border-[rgba(34,48,68,0.08)] bg-white/70 px-4 py-4 text-left text-sm font-medium text-[#223044] hover:bg-white`}
+                >
+                  Open forecast
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate("/history")}
+                  className={`${FOCUSABLE} rounded-[22px] border border-[rgba(34,48,68,0.08)] bg-white/70 px-4 py-4 text-left text-sm font-medium text-[#223044] hover:bg-white`}
+                >
+                  Open transaction history
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className={`${FOCUSABLE} rounded-[22px] border border-rose-500/20 bg-rose-500/8 px-4 py-4 text-left text-sm font-medium text-rose-700 hover:bg-rose-500/12`}
+                >
+                  Logout and clear session
+                </button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}
+
