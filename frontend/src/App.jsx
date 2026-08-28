@@ -3089,3 +3089,444 @@ function SmsScanner({ categories, onSmsSaved }) {
   );
 }
 
+function Dashboard() {
+  const navigate = useNavigate();
+  const [user, setUser] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [summary, setSummary] = useState({ total_spend: 0, category_spend: [] });
+  const [forecast, setForecast] = useState({ total_predicted_spend: 0, category_forecasts: [], user_history_days: 0, user_history_points: 0 });
+  const [budgets, setBudgets] = useState([]);
+  const [budgetAlerts, setBudgetAlerts] = useState([]);
+  const [editingTransaction, setEditingTransaction] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [savingBudget, setSavingBudget] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [error, setError] = useState("");
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+
+  function handleDashboardError(err) {
+    setError(err.message);
+    if (err.message.includes("Could not validate credentials")) {
+      localStorage.removeItem("smart-expense-token");
+      navigate("/login");
+    }
+  }
+
+  async function loadDashboard() {
+    const [userData, categoryData, transactionData, summaryData, forecastData, budgetData, alertData] = await Promise.all([
+      apiRequest("/auth/me"),
+      apiRequest("/categories"),
+      apiRequest("/transactions"),
+      apiRequest("/transactions/summary"),
+      apiRequest("/forecast/next-month"),
+      apiRequest("/budgets"),
+      apiRequest("/budgets/alerts"),
+    ]);
+    setUser(userData);
+    setCategories(categoryData);
+    setTransactions(transactionData);
+    setSummary(summaryData);
+    setForecast(forecastData);
+    setBudgets(budgetData);
+    setBudgetAlerts(alertData.alerts || []);
+  }
+
+  useEffect(() => {
+    loadDashboard()
+      .catch(handleDashboardError)
+      .finally(() => setDashboardLoading(false));
+  }, [navigate]);
+
+  async function handleSubmitTransaction(payload) {
+    setBusy(true);
+    setError("");
+    try {
+      const path = editingTransaction ? `/transactions/${editingTransaction.id}` : "/transactions";
+      const method = editingTransaction ? "PUT" : "POST";
+      await apiRequest(path, {
+        method,
+        body: JSON.stringify(payload),
+      });
+      setEditingTransaction(null);
+      await loadDashboard();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteTransaction(transactionId) {
+    const confirmed = window.confirm("Delete this transaction?");
+    if (!confirmed) {
+      return;
+    }
+
+    setDeletingId(transactionId);
+    setError("");
+    try {
+      await apiRequest(`/transactions/${transactionId}`, { method: "DELETE" });
+      await loadDashboard();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function refreshDashboard() {
+    setDashboardLoading(true);
+    try {
+      await loadDashboard();
+    } finally {
+      setDashboardLoading(false);
+    }
+  }
+
+  async function handleSaveBudget(payload) {
+    setSavingBudget(true);
+    setError("");
+    try {
+      await apiRequest("/budgets/upsert", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      await refreshDashboard();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingBudget(false);
+    }
+  }
+
+  function handleLogout() {
+    localStorage.removeItem("smart-expense-token");
+    navigate("/login");
+  }
+
+  const totalTransactions = transactions.length;
+  const hasTransactions = totalTransactions > 0;
+  const totalBudget = budgets.reduce((sum, budget) => sum + Number(budget.monthly_limit || 0), 0);
+  const goToAddPage = () => navigate("/add");
+
+  function jumpTo(sectionId) {
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  return (
+    <div className="mx-auto flex min-h-screen w-full max-w-7xl flex-col px-4 py-5 sm:px-6 lg:px-8 lg:py-8">
+      <header className={`${SHELL_CARD} flex flex-col gap-4 px-5 py-4 md:flex-row md:items-center md:justify-between`}>
+        <div className="space-y-2">
+          <p className="font-data text-xs uppercase tracking-[0.34em] text-[#3E7C59]">Smart Expense Tracker AI</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="font-display text-3xl tracking-tight text-[#223044]">Effortless money capture</h1>
+            <span className="rounded-full border border-[rgba(34,48,68,0.08)] bg-white/70 px-3 py-1 font-data text-xs uppercase tracking-[0.24em] text-[rgba(34,48,68,0.58)]">
+              {user?.email || "loading..."}
+            </span>
+          </div>
+          <p className="max-w-2xl text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+            Scan receipts, paste UPI messages, and keep the ledger calm enough that you actually want to use it.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => jumpTo("receipt-ocr")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Scan receipt
+          </button>
+          <button
+            type="button"
+            onClick={() => jumpTo("manual-entry")}
+            className={`${FOCUSABLE} rounded-full bg-[#223044] px-4 py-2 text-sm font-medium text-[#F7F3EA] hover:bg-[#3E7C59]`}
+          >
+            Add transaction
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/history")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            History
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/forecast")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Forecast
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/budgets")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Budgets
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/settings")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Settings
+          </button>
+          <button
+            onClick={handleLogout}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white/70`}
+          >
+            Logout
+          </button>
+        </div>
+      </header>
+
+      <main className="mt-6 grid gap-6">
+        {dashboardLoading ? (
+          <div className="grid gap-6">
+            <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+              <div className="h-72 animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+              <div className="h-72 animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+            </div>
+            <div className="grid gap-4 md:grid-cols-3">
+              {[1, 2, 3].map((item) => (
+                <div key={item} className="h-28 animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+              ))}
+            </div>
+            <div className="h-72 animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+            <div className="h-80 animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+          </div>
+        ) : (
+          <>
+            {error ? (
+              <div className="flex items-center justify-between gap-3 rounded-[22px] border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">
+                <span>{error}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDashboardLoading(true);
+                    setError("");
+                    loadDashboard()
+                      .catch(handleDashboardError)
+                      .finally(() => setDashboardLoading(false));
+                  }}
+                  className="rounded-full border border-rose-500/20 px-3 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-500/10"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : null}
+
+            <section className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
+              <div className={`${SHELL_CARD} p-6 sm:p-7`}>
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-4">
+                    <div className="inline-flex rounded-full border border-[rgba(34,48,68,0.08)] bg-white/70 px-3 py-1 font-data text-[10px] uppercase tracking-[0.28em] text-[#3E7C59]">
+                      Dashboard
+                    </div>
+                    <div>
+                      <h2 className="font-display text-4xl leading-tight text-[#223044] sm:text-5xl">
+                        {hasTransactions ? "Your spending is finally visible" : "Start with one expense"}
+                      </h2>
+                      <p className="mt-3 max-w-2xl text-sm leading-6 text-[rgba(34,48,68,0.72)]">
+                        {hasTransactions
+                          ? "This view keeps the whole month in one frame: what you spent, where it went, what is near a limit, and what next month may look like."
+                          : "Add a manual transaction or scan a receipt. The dashboard will fill in as soon as the first entry is saved."}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="hidden rounded-[22px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4 text-right sm:block">
+                    <p className="font-data text-[10px] uppercase tracking-[0.24em] text-[rgba(34,48,68,0.58)]">Current month</p>
+                    <p className="mt-1 font-display text-3xl text-[#223044]">{formatCurrency(summary.total_spend)}</p>
+                    <p className="mt-2 font-data text-xs text-[rgba(34,48,68,0.58)]">{totalTransactions} saved transactions</p>
+                  </div>
+                </div>
+
+                <div className="mt-6 grid gap-4 sm:grid-cols-3">
+                  {[
+                    ["Spend", formatCurrency(summary.total_spend)],
+                    ["Transactions", String(totalTransactions)],
+                    ["Tracked categories", String(summary.category_spend.length)],
+                  ].map(([label, value], index) => (
+                    <div
+                      key={label}
+                      className={`animate-float-in stagger-${index + 1} rounded-[22px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4`}
+                    >
+                      <p className="font-data text-[10px] uppercase tracking-[0.28em] text-[rgba(34,48,68,0.58)]">{label}</p>
+                      <p className="mt-2 font-display text-3xl text-[#223044]">{value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {!hasTransactions ? (
+                  <div className="mt-6 rounded-[24px] border border-dashed border-[rgba(34,48,68,0.16)] bg-white/55 p-5">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="space-y-2">
+                        <p className="font-display text-2xl text-[#223044]">Add your first transaction</p>
+                        <p className="max-w-xl text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                          Start with a manual entry or scan a receipt. Once one transaction is saved, the whole dashboard fills in.
+                        </p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={goToAddPage}
+                          className={`${FOCUSABLE} rounded-full bg-[#223044] px-4 py-2 text-sm font-medium text-[#F7F3EA] hover:bg-[#3E7C59]`}
+                        >
+                          Add transaction
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => jumpTo("receipt-ocr")}
+                          className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+                        >
+                          Scan receipt
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
+              <ForecastDial
+                predictedTotal={forecast.total_predicted_spend || 0}
+                budgetTotal={totalBudget}
+                historyDays={forecast.user_history_days || 0}
+                historyPoints={forecast.user_history_points || 0}
+              />
+            </section>
+
+            <section className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
+              <SectionCard title="Monthly trend" subtitle="Six-month spend trend from saved transactions.">
+                <MonthlyTrendChart transactions={transactions} />
+              </SectionCard>
+            <SectionCard title="Budget heat" subtitle="Categories nearing the cap are surfaced first.">
+              <BudgetPanel
+                categories={categories}
+                budgets={budgets}
+                alerts={budgetAlerts}
+                onSaveBudget={handleSaveBudget}
+                savingBudget={savingBudget}
+              />
+              <div className="mt-5 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => navigate("/budgets")}
+                  className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+                >
+                  Open budgets
+                </button>
+              </div>
+            </SectionCard>
+            </section>
+
+            <section className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
+              <SectionCard
+                id="manual-entry"
+                title={editingTransaction ? "Edit transaction" : "Add transaction"}
+                subtitle="Create, update, and remove transactions before the AI layers do their work."
+              >
+                <TransactionForm
+                  categories={categories}
+                  editingTransaction={editingTransaction}
+                  onSubmit={handleSubmitTransaction}
+                  onCancel={() => setEditingTransaction(null)}
+                  busy={busy}
+                />
+              </SectionCard>
+
+            </section>
+
+            <div id="receipt-ocr">
+              <ReceiptScanner categories={categories} onReceiptSaved={refreshDashboard} />
+            </div>
+
+            <SmsScanner categories={categories} onSmsSaved={refreshDashboard} />
+
+            <SectionCard title="Spend map" subtitle="A fast read on where the money went this month.">
+              <SpendCharts summary={summary} onCategorySelect={(categoryId) => navigate(`/categories/${categoryId}`)} />
+            </SectionCard>
+
+            <SectionCard title="Forecast" subtitle="Next month prediction with a pooled fallback when the user history is thin.">
+              <ForecastCharts forecast={forecast} />
+              <div className="mt-5 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => navigate("/forecast")}
+                  className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+                >
+                  Open forecast view
+                </button>
+              </div>
+            </SectionCard>
+
+            <TransactionTable
+              transactions={transactions}
+              onEdit={setEditingTransaction}
+              onDelete={handleDeleteTransaction}
+              deletingId={deletingId}
+            />
+
+              <button
+                type="button"
+                onClick={goToAddPage}
+                className={`${FOCUSABLE} fixed bottom-5 right-5 z-20 rounded-full bg-[#223044] px-5 py-3 text-sm font-medium text-[#F7F3EA] shadow-[0_20px_40px_rgba(34,48,68,0.25)] hover:bg-[#3E7C59] sm:bottom-6 sm:right-6`}
+              >
+                Add transaction
+              </button>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default function App() {
+  const [token, setToken] = useState(() => localStorage.getItem("smart-expense-token"));
+
+  useEffect(() => {
+    function onStorage(e) {
+      if (e.key === "smart-expense-token") {
+        setToken(e.newValue);
+      }
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  // Patch localStorage so in-tab writes also trigger a re-render
+  useEffect(() => {
+    const orig = localStorage.setItem.bind(localStorage);
+    localStorage.setItem = function (key, value) {
+      orig(key, value);
+      if (key === "smart-expense-token") setToken(value);
+    };
+    const origRemove = localStorage.removeItem.bind(localStorage);
+    localStorage.removeItem = function (key) {
+      origRemove(key);
+      if (key === "smart-expense-token") setToken(null);
+    };
+    return () => {
+      localStorage.setItem = orig;
+      localStorage.removeItem = origRemove;
+    };
+  }, []);
+
+  return (
+    <Routes>
+      <Route path="/" element={<Navigate to={token ? "/dashboard" : "/login"} replace />} />
+      <Route path="/login" element={<AuthLayout mode="login" />} />
+      <Route path="/signup" element={<AuthLayout mode="signup" />} />
+      <Route path="/dashboard" element={token ? <Dashboard /> : <Navigate to="/login" replace />} />
+      <Route path="/add" element={token ? <AddTransactionHub /> : <Navigate to="/login" replace />} />
+      <Route path="/manual-entry" element={token ? <ManualTransactionPage /> : <Navigate to="/login" replace />} />
+      <Route path="/history" element={token ? <TransactionHistoryPage /> : <Navigate to="/login" replace />} />
+      <Route path="/categories/:categoryId" element={token ? <CategoryDetailPage /> : <Navigate to="/login" replace />} />
+      <Route path="/forecast" element={token ? <ForecastDetailPage /> : <Navigate to="/login" replace />} />
+      <Route path="/budgets" element={token ? <BudgetDetailPage /> : <Navigate to="/login" replace />} />
+      <Route path="/settings" element={token ? <SettingsPage /> : <Navigate to="/login" replace />} />
+      <Route path="/receipt-scan" element={token ? <ReceiptScanPage /> : <Navigate to="/login" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
