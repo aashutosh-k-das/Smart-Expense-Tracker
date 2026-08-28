@@ -11,6 +11,20 @@ A full-stack portfolio project for automatic expense capture, categorization, fo
 - Warn when budgets hit configured thresholds
 - Encrypt sensitive transaction text at rest
 
+## Screenshots
+
+| Login | Dashboard |
+|-------|-----------|
+| ![Login](docs/screenshots/login.png) | ![Dashboard](docs/screenshots/dashboard.png) |
+
+| Transaction History | Forecast |
+|--------------------|----------|
+| ![History](docs/screenshots/history.png) | ![Forecast](docs/screenshots/forecast.png) |
+
+| Budget Tracking |
+|----------------|
+| ![Budgets](docs/screenshots/budgets.png) |
+
 ## Stack
 
 - Frontend: React + Tailwind CSS + Vite
