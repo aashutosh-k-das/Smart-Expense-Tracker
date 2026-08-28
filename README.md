@@ -39,13 +39,37 @@ A full-stack portfolio project for automatic expense capture, categorization, fo
 - `backend/` FastAPI API, models, services, tests
 - `frontend/` React app and dashboard
 
-## Setup
+## Quick Start
+
+```bash
+git clone https://github.com/aashutosh-k-das/Smart-Expense-Tracker.git
+cd Smart-Expense-Tracker
+
+# 1. Copy and configure the backend env file
+cp backend/.env.example backend/.env
+# Edit backend/.env and set SECRET_KEY, OPENAI_API_KEY, etc.
+
+# 2. Install all dependencies
+make install
+
+# 3. Start the backend (terminal 1)
+make backend
+
+# 4. Start the frontend (terminal 2)
+make frontend
+
+# 5. Run tests
+make test
+```
+
+> Open **http://localhost:5173** in your browser.
+
+## Setup (Manual)
 
 ### Backend
 
 ```bash
-cd backend
-cp .env.example .env
+cp backend/.env.example backend/.env
 ```
 
 Set at least:
@@ -56,28 +80,17 @@ Set at least:
 - `ENCRYPTION_KEY` optional; if omitted, encryption derives from `SECRET_KEY`
 - `OPENAI_MODEL` optional; defaults to `gpt-4.1-mini`
 
-Install and run:
-
 ```bash
-python3 -m venv ../.venv
-source ../.venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload
-```
-
-Run tests:
-
-```bash
-source ../.venv/bin/activate
-pytest backend/tests -q
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements.txt
+.venv/bin/uvicorn app.main:app --reload --app-dir backend
 ```
 
 ### Frontend
 
 ```bash
-cd frontend
-npm install
-npm run dev
+cd frontend && npm install && npm run dev
 ```
 
 Build for production:
