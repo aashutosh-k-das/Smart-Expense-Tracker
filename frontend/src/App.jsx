@@ -2428,3 +2428,381 @@ function SettingsPage() {
   );
 }
 
+function TransactionTable({ transactions, onEdit, onDelete, deletingId }) {
+  return (
+    <div className={`${SHELL_CARD} overflow-hidden`}>
+      <div className="border-b border-[rgba(34,48,68,0.08)] px-5 py-4">
+        <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Ledger</p>
+        <h3 className="font-display text-2xl text-[#223044]">Recent transactions</h3>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="min-w-full divide-y divide-[rgba(34,48,68,0.08)] text-left">
+          <thead className="bg-[rgba(34,48,68,0.03)] text-xs uppercase tracking-[0.2em] text-[rgba(34,48,68,0.58)]">
+            <tr>
+              <th className="px-5 py-3">Merchant</th>
+              <th className="px-5 py-3">Category</th>
+              <th className="px-5 py-3">Date</th>
+              <th className="px-5 py-3">Amount</th>
+              <th className="px-5 py-3">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[rgba(34,48,68,0.08)]">
+            {transactions.length ? (
+              transactions.map((transaction) => (
+                <tr key={transaction.id} className="bg-white/40">
+                  <td className="px-5 py-4 text-sm text-[#223044]">
+                    <div>{transaction.merchant}</div>
+                    {transaction.notes ? <div className="mt-1 text-xs text-[rgba(34,48,68,0.58)]">{transaction.notes}</div> : null}
+                  </td>
+                  <td className="px-5 py-4 text-sm text-[#223044]">{transaction.category_name}</td>
+                  <td className="px-5 py-4 text-sm text-[#223044]">{formatDate(transaction.transaction_date)}</td>
+                  <td className="px-5 py-4 text-sm font-medium text-[#3E7C59]">{formatCurrency(transaction.amount)}</td>
+                  <td className="px-5 py-4 text-sm">
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => onEdit(transaction)}
+                        className={`${FOCUSABLE} rounded-xl border border-[rgba(34,48,68,0.10)] px-3 py-2 text-[#223044] transition hover:bg-white/80`}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => onDelete(transaction.id)}
+                        disabled={deletingId === transaction.id}
+                        className={`${FOCUSABLE} rounded-xl border border-rose-500/20 px-3 py-2 text-rose-700 transition hover:bg-rose-500/8 disabled:cursor-not-allowed disabled:opacity-60`}
+                      >
+                        {deletingId === transaction.id ? "Deleting..." : "Delete"}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td className="px-5 py-8 text-sm text-[rgba(34,48,68,0.68)]" colSpan="5">
+                  No transactions yet. Add your first one above or scan a receipt.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ReceiptScanner({ categories, onReceiptSaved }) {
+  const [file, setFile] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [previewUrl, setPreviewUrl] = useState("");
+
+  useEffect(() => {
+    if (!file) {
+      setPreviewUrl("");
+      return undefined;
+    }
+
+    const nextPreview = URL.createObjectURL(file);
+    setPreviewUrl(nextPreview);
+    return () => URL.revokeObjectURL(nextPreview);
+  }, [file]);
+
+  async function handleExtract() {
+    if (!file) {
+      setError("Choose a receipt image first.");
+      return;
+    }
+
+    setUploading(true);
+    setError("");
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const data = await apiRequest("/receipts/extract", {
+        method: "POST",
+        body: formData,
+      });
+      setDraft({
+        ...data,
+        notes: "",
+        category_id: String(data.suggested_category_id || ""),
+        remember_category_override: true,
+      });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function updateDraft(field, value) {
+    setDraft((current) => ({ ...current, [field]: value }));
+  }
+
+  async function handleSave() {
+    if (!draft) {
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+    try {
+      await apiRequest("/receipts/confirm", {
+        method: "POST",
+        body: JSON.stringify({
+          merchant: draft.merchant,
+          amount: draft.amount,
+          transaction_date: draft.transaction_date,
+          category_id: Number(draft.category_id),
+          notes: draft.notes || null,
+          items: draft.items || [],
+          overall_confidence: draft.overall_confidence,
+          field_confidence: draft.field_confidence,
+          raw_text: draft.raw_text,
+          remember_category_override: draft.remember_category_override,
+          currency: draft.currency || "INR",
+        }),
+      });
+      setDraft(null);
+      setFile(null);
+      onReceiptSaved();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SectionCard
+      title="Receipt OCR"
+      subtitle="Upload a receipt photo, review the extracted fields, and save the transaction only after confirmation."
+    >
+      <div className="grid gap-5 lg:grid-cols-[0.9fr_1.1fr]">
+        <div className="space-y-4">
+          <label className="relative block overflow-hidden rounded-[28px] border border-dashed border-[rgba(34,48,68,0.18)] bg-[linear-gradient(180deg,rgba(255,255,255,0.82),rgba(247,243,234,0.72))] p-5">
+            <span className="mb-2 block text-sm font-medium text-[#223044]">Receipt image</span>
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={(e) => setFile(e.target.files?.[0] || null)}
+              className="block w-full text-sm text-[rgba(34,48,68,0.65)] file:mr-4 file:rounded-2xl file:border-0 file:bg-[#223044] file:px-4 file:py-2 file:font-medium file:text-[#F7F3EA] hover:file:bg-[#3E7C59]"
+            />
+            <p className="mt-3 text-xs leading-5 text-[rgba(34,48,68,0.66)]">
+              Tap to upload or use your camera. The app will read the receipt, then let you correct anything that looks off.
+            </p>
+            <div className="pointer-events-none absolute inset-x-5 top-[58px] h-px overflow-hidden">
+              <div className="animate-scan-line h-[2px] w-full bg-gradient-to-r from-transparent via-[#3E7C59] to-transparent opacity-70" />
+            </div>
+          </label>
+
+          {previewUrl ? (
+            <div className="rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/75 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-data text-[10px] uppercase tracking-[0.24em] text-[rgba(34,48,68,0.58)]">Selected image</p>
+                  <p className="mt-1 text-sm text-[#223044]">{file?.name || "Receipt image"}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFile(null);
+                    setDraft(null);
+                  }}
+                  className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-3 py-2 text-xs font-medium text-[#223044] hover:bg-white`}
+                >
+                  Remove
+                </button>
+              </div>
+              <div className="mt-4 overflow-hidden rounded-[24px] border border-[rgba(34,48,68,0.08)] bg-[rgba(34,48,68,0.04)]">
+                <img src={previewUrl} alt="Selected receipt preview" className="h-64 w-full object-contain sm:h-72" />
+              </div>
+            </div>
+          ) : null}
+
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={handleExtract}
+            className={`${FOCUSABLE} rounded-2xl bg-[#223044] px-5 py-3 font-medium text-[#F7F3EA] transition hover:bg-[#3E7C59] disabled:cursor-not-allowed disabled:opacity-60`}
+          >
+            {uploading ? "Extracting..." : "Extract receipt"}
+          </button>
+          {error ? (
+            <div className="rounded-2xl border border-rose-500/20 bg-rose-500/8 px-4 py-3 text-sm text-rose-700">
+              {error}
+            </div>
+          ) : null}
+
+          {uploading ? (
+            <div className="rounded-[22px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+              <div className="flex items-center gap-3">
+                <div className="h-3 w-3 animate-pulse rounded-full bg-[#3E7C59]" />
+                <p className="text-sm font-medium text-[#223044]">Reading the receipt</p>
+              </div>
+              <p className="mt-2 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                The app is extracting merchant, amount, date, and items. Keep this tab open while it finishes.
+              </p>
+            </div>
+          ) : null}
+        </div>
+
+        <div className={`${MINI_CARD} p-5`}>
+          {draft ? (
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Confidence</p>
+                  <p className="mt-1 font-display text-4xl text-[#223044]">{Math.round((draft.overall_confidence || 0) * 100)}%</p>
+                </div>
+                <div className="rounded-[18px] border border-[rgba(34,48,68,0.08)] bg-[rgba(62,124,89,0.08)] px-3 py-2 text-right">
+                  <p className="font-data text-[10px] uppercase tracking-[0.2em] text-[rgba(34,48,68,0.56)]">Suggested</p>
+                  <p className="text-sm font-medium text-[#223044]">{draft.suggested_category_name || "Miscellaneous"}</p>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[
+                  ["Merchant", draft.field_confidence?.merchant],
+                  ["Amount", draft.field_confidence?.amount],
+                  ["Date", draft.field_confidence?.date],
+                  ["Items", draft.field_confidence?.items],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                    <div className="mb-2 flex items-center justify-between gap-3">
+                      <p className="text-sm font-medium text-[#223044]">{label}</p>
+                      <p className="font-data text-xs text-[rgba(34,48,68,0.58)]">{Math.round(Number(value || 0) * 100)}%</p>
+                    </div>
+                    <div className="h-2 rounded-full bg-[rgba(34,48,68,0.08)]">
+                      <div
+                        className="h-2 rounded-full bg-[#3E7C59]"
+                        style={{ width: `${Math.round(Number(value || 0) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <FormInput
+                  label="Merchant"
+                  value={draft.merchant}
+                  onChange={(e) => updateDraft("merchant", e.target.value)}
+                />
+                <FormInput
+                  label="Amount"
+                  type="number"
+                  step="0.01"
+                  value={draft.amount}
+                  onChange={(e) => updateDraft("amount", e.target.value)}
+                />
+                <FormInput
+                  label="Date"
+                  type="date"
+                  value={draft.transaction_date}
+                  onChange={(e) => updateDraft("transaction_date", e.target.value)}
+                />
+                <label className="block">
+                  <span className="mb-2 block text-sm font-medium text-[#223044]">Category</span>
+                  <select
+                    value={draft.category_id}
+                    onChange={(e) => updateDraft("category_id", e.target.value)}
+                    className={`${FOCUSABLE} w-full rounded-2xl border border-[rgba(34,48,68,0.12)] bg-white/85 px-4 py-3 text-[#223044]`}
+                  >
+                    <option value="">Select category</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="flex items-center gap-3 rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 px-4 py-3 text-sm text-[#223044]">
+                <input
+                  type="checkbox"
+                  checked={draft.remember_category_override}
+                  onChange={(e) => updateDraft("remember_category_override", e.target.checked)}
+                  className="h-4 w-4 rounded border-[rgba(34,48,68,0.18)] bg-white text-[#3E7C59]"
+                />
+                Remember this category for this merchant
+              </label>
+
+              <label className="block">
+                <span className="mb-2 block text-sm font-medium text-[#223044]">Notes</span>
+                <textarea
+                  value={draft.notes}
+                  onChange={(e) => updateDraft("notes", e.target.value)}
+                  rows="3"
+                  className={`${FOCUSABLE} w-full rounded-2xl border border-[rgba(34,48,68,0.12)] bg-white/85 px-4 py-3 text-[#223044] placeholder:text-[rgba(34,48,68,0.38)]`}
+                  placeholder="Optional note"
+                />
+              </label>
+
+              {draft.items?.length ? (
+                <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                  <p className="text-sm font-medium text-[#223044]">Extracted items</p>
+                  <ul className="mt-3 space-y-2 text-sm text-[rgba(34,48,68,0.72)]">
+                    {draft.items.map((item, index) => (
+                      <li key={`${item.name}-${index}`} className="flex items-center justify-between gap-3">
+                        <span>{item.name}</span>
+                        <span className="font-data text-[rgba(34,48,68,0.58)]">{item.amount ? formatCurrency(item.amount) : "—"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {draft.parser_notes?.length ? (
+                <div className="rounded-[20px] border border-[#F4A261]/30 bg-[#F4A261]/12 p-4">
+                  <p className="text-sm font-medium text-[#223044]">OCR status</p>
+                  <ul className="mt-3 space-y-2 text-sm text-[rgba(34,48,68,0.72)]">
+                    {draft.parser_notes.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleSave}
+                  className={`${FOCUSABLE} rounded-2xl bg-[#223044] px-5 py-3 font-medium text-[#F7F3EA] transition hover:bg-[#3E7C59] disabled:cursor-not-allowed disabled:opacity-60`}
+                >
+                  {saving ? "Saving..." : "Save transaction"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraft(null);
+                    setError("");
+                  }}
+                  className={`${FOCUSABLE} rounded-2xl border border-[rgba(34,48,68,0.12)] px-5 py-3 font-medium text-[#223044] transition hover:bg-white/70`}
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex min-h-[360px] flex-col items-center justify-center text-center">
+              <div className="mb-4 rounded-full border border-[rgba(34,48,68,0.08)] bg-white/70 px-4 py-2 font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">
+                Waiting for a receipt
+              </div>
+              <p className="font-display text-3xl text-[#223044]">No receipt loaded</p>
+              <p className="mt-2 max-w-md text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                Upload a receipt image on the left to extract fields, review confidence, and save it as a transaction.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
+
