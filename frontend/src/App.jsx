@@ -541,3 +541,460 @@ function SpendCharts({ summary, onCategorySelect }) {
   );
 }
 
+function MonthlyTrendChart({ transactions }) {
+  const months = [];
+  const lookup = new Map();
+  const now = new Date();
+
+  for (let offset = 5; offset >= 0; offset -= 1) {
+    const date = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+    const key = `${date.getFullYear()}-${date.getMonth()}`;
+    const label = date.toLocaleDateString("en-IN", { month: "short" });
+    months.push({ key, label });
+    lookup.set(key, 0);
+  }
+
+  for (const transaction of transactions || []) {
+    const date = new Date(transaction.transaction_date);
+    if (Number.isNaN(date.getTime())) {
+      continue;
+    }
+    const key = `${date.getFullYear()}-${date.getMonth()}`;
+    if (lookup.has(key)) {
+      lookup.set(key, lookup.get(key) + Number(transaction.amount || 0));
+    }
+  }
+
+  const values = months.map((month) => lookup.get(month.key) || 0);
+  const maxValue = Math.max(...values, 0);
+
+  return (
+    <div className={`${MINI_CARD} p-5`}>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Trend</p>
+          <h3 className="font-display text-2xl text-[#223044]">Monthly spend</h3>
+        </div>
+        <span className="font-data text-sm text-[rgba(34,48,68,0.60)]">Last 6 months</span>
+      </div>
+
+      {transactions.length ? (
+        <div className="grid gap-3 sm:grid-cols-6 sm:items-end">
+          {months.map((month, index) => {
+            const value = values[index];
+            const height = maxValue ? Math.max((value / maxValue) * 100, value > 0 ? 14 : 0) : 0;
+            return (
+              <div key={month.key} className="flex flex-col items-center gap-2">
+                <div className="flex h-44 w-full items-end justify-center rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/60 px-3 py-3">
+                  <div
+                    className="w-full max-w-[48px] rounded-t-[18px] rounded-b-[10px] bg-gradient-to-t from-[#3E7C59] to-[#8DB89C] transition-all"
+                    style={{ height: `${height}%`, minHeight: value > 0 ? "14px" : "0px" }}
+                  />
+                </div>
+                <div className="text-center">
+                  <p className="font-data text-xs uppercase tracking-[0.24em] text-[rgba(34,48,68,0.58)]">{month.label}</p>
+                  <p className="mt-1 text-sm text-[#223044]">{value ? formatCurrency(value) : "—"}</p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="rounded-[22px] border border-dashed border-[rgba(34,48,68,0.16)] bg-[rgba(255,255,255,0.55)] p-6 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+          No monthly trend yet. Add a few transactions and this chart will show your spending pattern over time.
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ForecastCharts({ forecast }) {
+  const categoryForecasts = forecast.category_forecasts || [];
+  const total = Number(forecast.total_predicted_spend || 0);
+  const colors = categoryForecasts.map((_, index) => CATEGORY_COLORS[index % CATEGORY_COLORS.length]);
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+      <div className={`${MINI_CARD} p-5`}>
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Forecast</p>
+            <h3 className="font-display text-2xl text-[#223044]">Next month spend</h3>
+          </div>
+          <span className="font-data text-sm text-[#223044]">{formatCurrency(total)}</span>
+        </div>
+        <div className="space-y-4">
+          {categoryForecasts.length ? (
+            categoryForecasts.map((entry, index) => {
+              const maxAmount = Math.max(...categoryForecasts.map((item) => Number(item.predicted_amount)));
+              const width = getPercentageWidth(entry.predicted_amount, maxAmount);
+              return (
+                <div key={entry.category_id}>
+                  <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+                    <span className="text-[#223044]">{entry.category_name}</span>
+                    <span className="font-data text-[rgba(34,48,68,0.68)]">
+                      {formatCurrency(entry.predicted_amount)} · {entry.model_source === "user_linear_regression" ? "personalized" : "pooled"}
+                    </span>
+                  </div>
+                  <div className="h-3 rounded-full bg-[rgba(34,48,68,0.08)]">
+                    <div
+                      className="h-3 rounded-full transition-all"
+                      style={{ width: `${width}%`, backgroundColor: colors[index] }}
+                    />
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            <div className="rounded-[22px] border border-dashed border-[rgba(34,48,68,0.16)] bg-[rgba(255,255,255,0.55)] p-6 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+              No forecast yet. Add 4 to 6 weeks of transactions and the model will start showing a personal trend.
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className={`${MINI_CARD} p-5`}>
+        <h3 className="font-display text-2xl text-[#223044]">Model status</h3>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+            <p className="font-data text-xs uppercase tracking-[0.2em] text-[rgba(34,48,68,0.58)]">History span</p>
+            <p className="mt-2 font-display text-3xl text-[#223044]">{forecast.user_history_days || 0}</p>
+          </div>
+          <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+            <p className="font-data text-xs uppercase tracking-[0.2em] text-[rgba(34,48,68,0.58)]">Transactions</p>
+            <p className="mt-2 font-display text-3xl text-[#223044]">{forecast.user_history_points || 0}</p>
+          </div>
+        </div>
+        <div className="mt-4 rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-[rgba(62,124,89,0.08)] p-4 text-sm leading-6 text-[rgba(34,48,68,0.78)]">
+          Uses a simple monthly linear trend per category when a user has enough history, otherwise falls back to pooled averages from all users.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ForecastDial({ predictedTotal, budgetTotal, historyDays, historyPoints }) {
+  const ratio = budgetTotal > 0 ? Math.min(predictedTotal / budgetTotal, 1.25) : 0;
+  const fill = Math.min(ratio, 1) * 100;
+  const statusColor = ratio >= 1 ? "#C84F43" : ratio >= 0.8 ? "#F4A261" : "#3E7C59";
+  const tone =
+    ratio >= 1
+      ? "budget will be exceeded"
+      : ratio >= 0.8
+        ? "close to the limit"
+        : "within a calm range";
+
+  return (
+    <div className={`${MINI_CARD} p-5`}>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Forecast pulse</p>
+          <h3 className="font-display text-2xl text-[#223044]">Next month pressure</h3>
+        </div>
+        <span className="font-data text-xs uppercase tracking-[0.2em] text-[rgba(34,48,68,0.58)]">{tone}</span>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-[auto,1fr] sm:items-center">
+        <div
+          className="relative mx-auto flex h-40 w-40 items-center justify-center rounded-full"
+          style={{
+            background: `conic-gradient(${statusColor} 0% ${fill}%, rgba(34,48,68,0.08) ${fill}% 100%)`,
+          }}
+        >
+          <div className="flex h-[104px] w-[104px] flex-col items-center justify-center rounded-full border border-[rgba(34,48,68,0.08)] bg-[rgba(247,243,234,0.96)] text-center">
+            <p className="font-data text-[10px] uppercase tracking-[0.25em] text-[rgba(34,48,68,0.58)]">Forecast</p>
+            <p className="mt-1 font-display text-3xl text-[#223044]">{Math.round(ratio * 100)}%</p>
+          </div>
+        </div>
+        <div className="space-y-3">
+          <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+            <p className="font-data text-xs uppercase tracking-[0.22em] text-[rgba(34,48,68,0.58)]">Predicted spend</p>
+            <p className="mt-1 font-display text-3xl text-[#223044]">{formatCurrency(predictedTotal)}</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+              <p className="font-data text-xs uppercase tracking-[0.22em] text-[rgba(34,48,68,0.58)]">Budget pool</p>
+              <p className="mt-1 text-lg font-semibold text-[#223044]">{formatCurrency(budgetTotal)}</p>
+            </div>
+            <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+              <p className="font-data text-xs uppercase tracking-[0.22em] text-[rgba(34,48,68,0.58)]">History</p>
+              <p className="mt-1 text-lg font-semibold text-[#223044]">
+                {historyDays}d · {historyPoints} txns
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function getForecastSignal(forecast) {
+  const historyDays = Number(forecast.user_history_days || 0);
+  const historyPoints = Number(forecast.user_history_points || 0);
+  const total = Number(forecast.total_predicted_spend || 0);
+  const mode = historyDays >= 42 && historyPoints >= 6 ? "personalized" : "cold_start";
+  const confidence = mode === "personalized" ? Math.min(0.9, 0.6 + historyPoints * 0.03) : 0.42;
+  const band = mode === "personalized" ? 0.16 : 0.34;
+
+  return {
+    mode,
+    confidence,
+    lower: Math.max(total * (1 - band), 0),
+    upper: total * (1 + band),
+  };
+}
+
+function ForecastDetailPage() {
+  const navigate = useNavigate();
+  const [forecast, setForecast] = useState({
+    total_predicted_spend: 0,
+    category_forecasts: [],
+    user_history_days: 0,
+    user_history_points: 0,
+  });
+  const [categories, setCategories] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [budgets, setBudgets] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    Promise.all([
+      apiRequest("/forecast/next-month"),
+      apiRequest("/categories"),
+      apiRequest("/transactions"),
+      apiRequest("/budgets"),
+    ])
+      .then(([forecastData, categoryData, transactionData, budgetData]) => {
+        setForecast(forecastData);
+        setCategories(categoryData);
+        setTransactions(transactionData);
+        setBudgets(budgetData);
+      })
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const categoryForecasts = forecast.category_forecasts || [];
+  const totalBudget = budgets.reduce((sum, budget) => sum + Number(budget.monthly_limit || 0), 0);
+  const signal = getForecastSignal(forecast);
+  const categoryColors = categoryForecasts.map((_, index) => CATEGORY_COLORS[index % CATEGORY_COLORS.length]);
+  const maxForecastAmount = Math.max(...categoryForecasts.map((item) => Number(item.predicted_amount)), 0);
+  const currentMonthSpend = transactions.reduce((sum, transaction) => {
+    const date = new Date(transaction.transaction_date);
+    const now = new Date();
+    if (date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth()) {
+      return sum + Number(transaction.amount || 0);
+    }
+    return sum;
+  }, 0);
+  const projectedDelta = Number(forecast.total_predicted_spend || 0) - currentMonthSpend;
+
+  return (
+    <div className="mx-auto min-h-screen w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
+      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="space-y-3">
+          <p className="font-data text-xs uppercase tracking-[0.34em] text-[#3E7C59]">Forecast</p>
+          <h1 className="font-display text-4xl tracking-tight text-[#223044] sm:text-5xl">Next month, in numbers</h1>
+          <p className="max-w-2xl text-sm leading-6 text-[rgba(34,48,68,0.72)]">
+            This screen shows the projected spend for the next month and the confidence behind it. It stays explicit about cold-start estimates versus personalized predictions.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Back to dashboard
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/history")}
+            className={`${FOCUSABLE} rounded-full border border-[rgba(34,48,68,0.12)] bg-white/80 px-4 py-2 text-sm font-medium text-[#223044] hover:bg-white`}
+          >
+            Open history
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="grid gap-6 lg:grid-cols-[1.06fr_0.94fr]">
+          <div className="h-[520px] animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+          <div className="h-[520px] animate-pulse rounded-[28px] border border-[rgba(34,48,68,0.08)] bg-white/60" />
+        </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[1.06fr_0.94fr]">
+          <section className="space-y-6">
+            <div className={`${SHELL_CARD} p-6 sm:p-7`}>
+              <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+                <div className="space-y-3">
+                  <div
+                    className={`inline-flex rounded-full px-3 py-1 font-data text-[10px] uppercase tracking-[0.28em] ${
+                      signal.mode === "personalized"
+                        ? "border border-[rgba(62,124,89,0.18)] bg-[rgba(62,124,89,0.10)] text-[#3E7C59]"
+                        : "border border-[rgba(244,162,97,0.18)] bg-[rgba(244,162,97,0.14)] text-[#8b4f12]"
+                    }`}
+                  >
+                    {signal.mode === "personalized" ? "Personalized forecast" : "Cold-start estimate"}
+                  </div>
+                  <div>
+                    <p className="font-data text-xs uppercase tracking-[0.28em] text-[rgba(34,48,68,0.58)]">Projected spend</p>
+                    <h2 className="mt-2 font-display text-5xl tracking-tight text-[#223044] sm:text-6xl">
+                      {formatCurrency(forecast.total_predicted_spend || 0)}
+                    </h2>
+                    <p className="mt-3 max-w-2xl text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+                      Expected next month total. Current month spend is {formatCurrency(currentMonthSpend)}.
+                    </p>
+                  </div>
+                </div>
+                <div className="rounded-[24px] border border-[rgba(34,48,68,0.08)] bg-white/75 p-5">
+                  <p className="font-data text-[10px] uppercase tracking-[0.24em] text-[rgba(34,48,68,0.58)]">Estimate band</p>
+                  <p className="mt-2 font-display text-3xl text-[#223044]">
+                    {formatCurrency(signal.lower)} - {formatCurrency(signal.upper)}
+                  </p>
+                  <p className="mt-2 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                    {Math.round(signal.confidence * 100)}% confidence based on available history.
+                  </p>
+                </div>
+              </div>
+
+              {error ? (
+                <div className="mt-5 rounded-2xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm leading-6 text-rose-700">
+                  {error}
+                </div>
+              ) : null}
+            </div>
+
+            <ForecastCharts forecast={forecast} />
+
+            <SectionCard title="Forecast shape" subtitle="A quick view of whether next month looks calmer or heavier than this month.">
+              <div className="grid gap-6 lg:grid-cols-[1fr_0.95fr]">
+                <div className={`${MINI_CARD} p-5`}>
+                  <div className="mb-4 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Pressure</p>
+                      <h3 className="font-display text-2xl text-[#223044]">Forecast vs current month</h3>
+                    </div>
+                    <span className="font-data text-sm text-[rgba(34,48,68,0.60)]">
+                      {projectedDelta > 0 ? "+" : ""}
+                      {formatCurrency(projectedDelta)}
+                    </span>
+                  </div>
+                  <div className="space-y-4">
+                    <div className="rounded-[22px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                      <div className="flex items-center justify-between gap-4 text-sm">
+                        <span className="text-[#223044]">This month spent</span>
+                        <span className="font-data text-[rgba(34,48,68,0.68)]">{formatCurrency(currentMonthSpend)}</span>
+                      </div>
+                      <div className="mt-3 h-3 rounded-full bg-[rgba(34,48,68,0.08)]">
+                        <div className="h-3 rounded-full bg-[#223044]" style={{ width: "100%" }} />
+                      </div>
+                    </div>
+                    <div className="rounded-[22px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                      <div className="flex items-center justify-between gap-4 text-sm">
+                        <span className="text-[#223044]">Next month forecast</span>
+                        <span className="font-data text-[rgba(34,48,68,0.68)]">{formatCurrency(forecast.total_predicted_spend || 0)}</span>
+                      </div>
+                      <div className="mt-3 h-3 rounded-full bg-[rgba(34,48,68,0.08)]">
+                        <div
+                          className="h-3 rounded-full bg-gradient-to-r from-[#3E7C59] to-[#8DB89C]"
+                          style={{ width: `${Math.min(Math.abs(projectedDelta) / Math.max(currentMonthSpend || 1, 1) * 100, 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className={`${MINI_CARD} p-5`}>
+                  <p className="font-data text-xs uppercase tracking-[0.28em] text-[#F4A261]">Budget context</p>
+                  <h3 className="font-display text-2xl text-[#223044]">Forecast against your budgets</h3>
+                  <p className="mt-1 text-sm leading-6 text-[rgba(34,48,68,0.70)]">
+                    The app compares the next month estimate with your current category budgets so you can see pressure early.
+                  </p>
+                  <div className="mt-5 grid gap-3">
+                    <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                      <p className="font-data text-xs uppercase tracking-[0.22em] text-[rgba(34,48,68,0.58)]">Budget pool</p>
+                      <p className="mt-1 font-display text-3xl text-[#223044]">{formatCurrency(totalBudget)}</p>
+                    </div>
+                    <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-[rgba(62,124,89,0.08)] p-4 text-sm leading-6 text-[rgba(34,48,68,0.76)]">
+                      {signal.mode === "personalized"
+                        ? "Enough personal history is available, so this forecast uses the user model."
+                        : "History is still thin, so this forecast falls back to pooled averages from other users."}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </SectionCard>
+          </section>
+
+          <aside className="space-y-6">
+            <div className={`${SHELL_CARD} p-5 sm:p-6`}>
+              <p className="font-data text-xs uppercase tracking-[0.28em] text-[#3E7C59]">Model status</p>
+              <h3 className="font-display text-3xl text-[#223044]">How certain is this?</h3>
+              <div className="mt-5 grid gap-3">
+                <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                  <p className="font-data text-xs uppercase tracking-[0.2em] text-[rgba(34,48,68,0.58)]">History span</p>
+                  <p className="mt-2 font-display text-3xl text-[#223044]">{forecast.user_history_days || 0}d</p>
+                </div>
+                <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                  <p className="font-data text-xs uppercase tracking-[0.2em] text-[rgba(34,48,68,0.58)]">Transactions</p>
+                  <p className="mt-2 font-display text-3xl text-[#223044]">{forecast.user_history_points || 0}</p>
+                </div>
+                <div className="rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4">
+                  <p className="font-data text-xs uppercase tracking-[0.2em] text-[rgba(34,48,68,0.58)]">Confidence</p>
+                  <p className="mt-2 font-display text-3xl text-[#223044]">{Math.round(signal.confidence * 100)}%</p>
+                </div>
+              </div>
+              <div className="mt-4 rounded-[20px] border border-[rgba(34,48,68,0.08)] bg-[rgba(247,243,234,0.92)] p-4 text-sm leading-6 text-[rgba(34,48,68,0.74)]">
+                The confidence band is intentionally visible. A forecast should feel like a range, not a promise.
+              </div>
+            </div>
+
+            <div className={`${SHELL_CARD} p-5 sm:p-6`}>
+              <p className="font-data text-xs uppercase tracking-[0.28em] text-[#F4A261]">Category outlook</p>
+              <h3 className="font-display text-3xl text-[#223044]">Where next month goes</h3>
+              <div className="mt-5 space-y-4">
+                {categoryForecasts.length ? (
+                  categoryForecasts.map((entry, index) => (
+                    <button
+                      key={entry.category_id}
+                      type="button"
+                      onClick={() => navigate(`/categories/${entry.category_id}`)}
+                      className={`${FOCUSABLE} w-full rounded-[22px] border border-[rgba(34,48,68,0.08)] bg-white/70 p-4 text-left hover:bg-white`}
+                    >
+                      <div className="flex items-center justify-between gap-4 text-sm">
+                        <div>
+                          <p className="text-[#223044]">{entry.category_name}</p>
+                          <p className="font-data text-xs text-[rgba(34,48,68,0.58)]">
+                            {entry.model_source === "user_linear_regression" ? "personalized" : "cold-start pooled"}
+                          </p>
+                        </div>
+                        <p className="font-data text-[rgba(34,48,68,0.68)]">{formatCurrency(entry.predicted_amount)}</p>
+                      </div>
+                      <div className="mt-3 h-3 rounded-full bg-[rgba(34,48,68,0.08)]">
+                        <div
+                          className="h-3 rounded-full transition-all"
+                          style={{
+                            width: `${Math.min(getPercentageWidth(entry.predicted_amount, maxForecastAmount), 100)}%`,
+                            backgroundColor: categoryColors[index] || CATEGORY_COLORS[index % CATEGORY_COLORS.length],
+                          }}
+                        />
+                      </div>
+                      <p className="mt-2 text-xs leading-5 text-[rgba(34,48,68,0.60)]">Open category detail</p>
+                    </button>
+                  ))
+                ) : (
+                  <div className="rounded-[22px] border border-dashed border-[rgba(34,48,68,0.16)] bg-[rgba(255,255,255,0.55)] p-6 text-sm leading-6 text-[rgba(34,48,68,0.68)]">
+                    No forecast yet. Add 4 to 6 weeks of transactions to unlock a personalized prediction. Until then, the model stays in cold-start mode.
+                  </div>
+                )}
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}
+
